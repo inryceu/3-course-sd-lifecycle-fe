@@ -1,6 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useWebSocket } from './useWebSocket';
+import { BOARD_EVENT_TYPES, useWebSocket } from './useWebSocket';
 import { useAuth } from '../features/auth';
 import { api } from '../api/client';
 import { io } from 'socket.io-client';
@@ -165,5 +165,78 @@ describe('useWebSocket', () => {
     act(() => void result.current.on('card.created', handler));
     socket.fire('card.created', { type: 'card.created', actorId: 'u1', payload: {} });
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(BOARD_EVENT_TYPES)('forwards %s to its handlers', (type) => {
+    const { result } = renderHook(() => useWebSocket());
+    const handler = vi.fn();
+    act(() => void result.current.on(type, handler));
+    const event = { type, boardId: 'b1', actorId: 'u2', origin: 'user', payload: { id: 1 } };
+    socket.fire(type, event);
+    expect(handler).toHaveBeenCalledExactlyOnceWith(event);
+  });
+
+  it('delivers to every handler of a type, and unregistering one keeps the others', () => {
+    const { result } = renderHook(() => useWebSocket());
+    const first = vi.fn();
+    const second = vi.fn();
+    let offFirst = () => {};
+    act(() => {
+      offFirst = result.current.on('card.created', first);
+      result.current.on('card.created', second);
+    });
+    socket.fire('card.created', { type: 'card.created', payload: {} });
+    offFirst();
+    socket.fire('card.created', { type: 'card.created', payload: {} });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the socket id on unmount, so the server never skips a later session', () => {
+    const { unmount } = renderHook(() => useWebSocket());
+    act(() => socket.fire('connect'));
+    const setSocketId = vi.spyOn(api, 'setSocketId');
+    unmount();
+    expect(setSocketId).toHaveBeenCalledWith(null);
+    setSocketId.mockRestore();
+  });
+
+  it('retries by hand after 5 s, not earlier', () => {
+    vi.useFakeTimers();
+    socket.active = false;
+    renderHook(() => useWebSocket());
+    act(() => socket.fire('connect_error', new Error('unauthorized')));
+    act(() => void vi.advanceTimersByTime(4999));
+    expect(socket.connect).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(1));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a reconnect the connect handler can rejoin the board and gets the ack', () => {
+    vi.useFakeTimers();
+    socket.active = false;
+    socket.connected = false;
+    const { result } = renderHook(() => useWebSocket());
+    const refetch = vi.fn();
+    act(() => {
+      result.current.onConnect(() =>
+        result.current.joinBoard('b1', (ack) => {
+          if (ack?.ok) refetch();
+        })
+      );
+    });
+
+    act(() => socket.fire('disconnect', 'transport close'));
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    socket.connected = true;
+    act(() => socket.fire('connect'));
+    expect(socket.emit).toHaveBeenCalledWith('board:join', { boardId: 'b1' }, expect.any(Function));
+    const ack = socket.emit.mock.lastCall?.[2] as (a: unknown) => void;
+    act(() => ack({ ok: false, error: 'forbidden' }));
+    expect(refetch).not.toHaveBeenCalled();
+    act(() => ack({ ok: true }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });
