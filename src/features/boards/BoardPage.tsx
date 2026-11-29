@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
+import { ApiError } from '../../api/client';
 import { boardsApi, cardsApi, columnsApi } from '../../api/endpoints';
 import type { BoardDetail } from '../../api/schema';
 import { useWebSocket } from '../../hooks/useWebSocket';
@@ -37,6 +38,8 @@ export function BoardPage() {
     data: board,
     isLoading,
     isError,
+    error,
+    refetch,
   } = useQuery({
     queryKey,
     queryFn: () => boardsApi.get(boardId),
@@ -66,9 +69,15 @@ export function BoardPage() {
     const offs = (['card.created', 'card.updated', 'card.moved', 'board.updated'] as const).map(
       (type) => on(type, onChange)
     );
+    // Comment and label deletions arrive as board.updated (ws-events.md).
+    const refreshComments = () => void queryClient.invalidateQueries({ queryKey: ['comments'] });
     offs.push(
-      on('board.updated', () => void queryClient.invalidateQueries({ queryKey: ['labels', boardId] })),
-      on('card.commented', () => void queryClient.invalidateQueries({ queryKey: ['comments'] }))
+      on(
+        'board.updated',
+        () => void queryClient.invalidateQueries({ queryKey: ['labels', boardId] })
+      ),
+      on('board.updated', refreshComments),
+      on('card.commented', refreshComments)
     );
 
     offs.push(
@@ -76,6 +85,9 @@ export function BoardPage() {
         if ((event.payload as { userId?: string }).userId === user?.id) {
           toast.error('You were removed from this board');
           navigate('/boards');
+          // Never render the removed board from the cache again; the list must drop it too.
+          queryClient.removeQueries({ queryKey: ['board', boardId] });
+          void queryClient.invalidateQueries({ queryKey: ['boards'] });
         } else {
           void queryClient.invalidateQueries({ queryKey: membersKey(boardId) });
         }
@@ -116,7 +128,21 @@ export function BoardPage() {
   });
 
   if (isLoading) return <p>Loading board...</p>;
-  if (isError || !board) return <p role="alert">Board not found.</p>;
+  // The API answers 403 and 404 alike for boards the user may not see.
+  const notFound = error instanceof ApiError && (error.status === 404 || error.status === 403);
+  // A failed background refetch (expired session, network) keeps the loaded board on screen:
+  // replacing it would unmount the open card dialog and drop what the user typed.
+  if (isError && !board && !notFound) {
+    return (
+      <div role="alert">
+        <p>Could not load the board.</p>
+        <button type="button" className="btn-secondary text-sm mt-2" onClick={() => void refetch()}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+  if (!board) return <p role="alert">Board not found.</p>;
 
   const canEditStructure = board.myRole === 'ADMIN';
   const canEditCards = board.myRole !== 'VIEWER';

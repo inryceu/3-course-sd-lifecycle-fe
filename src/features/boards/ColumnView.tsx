@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { cardsApi, columnsApi } from '../../api/endpoints';
 import type { Card, ColumnType, ColumnWithCards, Member } from '../../api/schema';
 import { ConfirmButton } from '../../components/ConfirmButton';
+import { daysUntilDeadline, formatDeadline } from '../cards';
 
 const COLUMN_TYPES: ColumnType[] = ['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'];
 
@@ -96,16 +97,17 @@ export function ColumnView({
   const getDeadlineBadge = (deadline: string | null | undefined) => {
     if (!deadline || isDone) return null;
 
-    const hoursRemaining = (new Date(deadline).getTime() - now) / (1000 * 60 * 60);
+    // A calendar date: overdue from the user's next day on, "due soon" on the day before and on it.
+    const daysLeft = daysUntilDeadline(deadline, now);
 
-    if (hoursRemaining < 0) {
+    if (daysLeft < 0) {
       return (
         <span className="inline-block mt-1 bg-red-100 text-red-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
           Overdue
         </span>
       );
     }
-    if (hoursRemaining <= 24) {
+    if (daysLeft <= 1) {
       return (
         <span className="inline-block mt-1 bg-yellow-100 text-yellow-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
           Due soon
@@ -232,7 +234,7 @@ export function ColumnView({
               {card.deadline && (
                 <div className="flex flex-wrap items-center gap-x-2">
                   <span className="block text-xs text-gray-500">
-                    Due {new Date(card.deadline).toLocaleDateString()}
+                    Due {formatDeadline(card.deadline)}
                   </span>
                   {getDeadlineBadge(card.deadline)}
                 </div>

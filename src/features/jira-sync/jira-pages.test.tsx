@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
     disconnect: vi.fn(),
     syncLogs: vi.fn(),
     conflicts: vi.fn(),
+    outbox: vi.fn(),
   },
 }));
 vi.mock('../../api/endpoints', () => ({ boardsApi: api.boards, jiraApi: api.jira }));
@@ -22,6 +23,7 @@ vi.mock('../../api/endpoints', () => ({ boardsApi: api.boards, jiraApi: api.jira
 beforeEach(() => {
   [...Object.values(api.boards), ...Object.values(api.jira)].forEach((fn) => fn.mockReset());
   api.boards.get.mockResolvedValue({ id: 'b', columns: [] });
+  api.jira.outbox.mockResolvedValue({ items: [], nextCursor: null });
   sessionStorage.clear();
 });
 
@@ -49,8 +51,12 @@ describe('JiraSyncPage', () => {
     const shared = await screen.findByRole('listitem', { name: 'Jira connection of Shared' });
     expect(await within(shared).findByText('https://team.atlassian.net')).toBeInTheDocument();
     expect(within(shared).queryByRole('button')).not.toBeInTheDocument();
+    // The outbox (requeue of dead syncs) is for the board Admin only, also without a connection.
+    expect(within(shared).queryByRole('region', { name: 'Jira outbox' })).not.toBeInTheDocument();
 
     const mine = screen.getByRole('listitem', { name: 'Jira connection of Mine' });
+    expect(await within(mine).findByRole('region', { name: 'Jira outbox' })).toBeInTheDocument();
+    expect(api.jira.outbox).toHaveBeenCalledWith('b1', { status: 'DEAD', cursor: undefined });
     await userEvent.click(await within(mine).findByRole('button', { name: 'Connect Jira' }));
 
     await waitFor(() =>

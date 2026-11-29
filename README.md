@@ -73,7 +73,7 @@ src/
 
 | Tool | Version | Source |
 |------|---------|--------|
-| Node.js | >=20.0.0 | `package.json:engines.node` (both repos) |
+| Node.js | >=22 <23 (22 LTS, `.nvmrc`) | `package.json:engines.node` (both repos) |
 | pnpm | 9.0.0 | `package.json:packageManager` (both repos) |
 | Docker | — | Required for compose stacks |
 | Docker Compose | — | Required for compose stacks |

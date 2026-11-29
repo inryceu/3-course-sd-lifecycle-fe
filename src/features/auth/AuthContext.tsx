@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import type { ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { authApi } from '../../api/endpoints';
 import type { RegisterRequest, User } from '../../api/schema';
@@ -9,6 +10,9 @@ interface AuthContextType {
   accessToken: string | null;
   isAuthenticated: boolean;
   loading: boolean;
+  /** A request or the socket was rejected with 401: the page stays until the user signs in again. */
+  sessionExpired: boolean;
+  expireSession: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (data: RegisterRequest) => Promise<void>;
   logout: () => void;
@@ -20,6 +24,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const queryClient = useQueryClient();
+
+  // The token is gone, so the socket closes (no retry loop); the user stays on the page.
+  const expireSession = useCallback(() => {
+    api.setToken(null);
+    setAccessToken(null);
+    setSessionExpired(true);
+  }, []);
+
+  useEffect(() => {
+    api.setUnauthorizedHandler(expireSession);
+    return () => api.setUnauthorizedHandler(null);
+  }, [expireSession]);
 
   // Restore the session of this tab; a 401 clears the token (see ApiClient).
   useEffect(() => {
@@ -49,11 +67,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const startSession = useCallback((response: { accessToken: string; user: User }) => {
-    api.setToken(response.accessToken);
-    setAccessToken(response.accessToken);
-    setUser(response.user);
-  }, []);
+  // Query keys carry no user id: the cache of one session must never be served to the next.
+  const startSession = useCallback(
+    (response: { accessToken: string; user: User }) => {
+      queryClient.clear();
+      setSessionExpired(false);
+      api.setToken(response.accessToken);
+      setAccessToken(response.accessToken);
+      setUser(response.user);
+    },
+    [queryClient]
+  );
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -71,13 +95,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     api.setToken(null);
+    queryClient.clear();
+    setSessionExpired(false);
     setUser(null);
     setAccessToken(null);
-  }, []);
+  }, [queryClient]);
 
   const value = useMemo(
-    () => ({ user, accessToken, isAuthenticated: !!user, loading, login, register, logout }),
-    [user, accessToken, loading, login, register, logout]
+    () => ({
+      user,
+      accessToken,
+      isAuthenticated: !!user,
+      loading,
+      sessionExpired,
+      expireSession,
+      login,
+      register,
+      logout,
+    }),
+    [user, accessToken, loading, sessionExpired, expireSession, login, register, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

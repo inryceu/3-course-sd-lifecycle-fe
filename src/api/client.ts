@@ -40,6 +40,7 @@ class ApiClient {
   private baseUrl: string;
   private accessToken: string | null = null;
   private socketId: string | null = null;
+  private onUnauthorized: (() => void) | null = null;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
@@ -58,6 +59,11 @@ class ApiClient {
   /** Realtime socket id, sent as `X-Socket-Id` so the server does not echo our own events back. */
   setSocketId(id: string | null) {
     this.socketId = id;
+  }
+
+  /** Called on a 401 outside the auth entry points; AuthProvider marks the session expired. */
+  setUnauthorizedHandler(handler: (() => void) | null) {
+    this.onUnauthorized = handler;
   }
 
   getToken(): string | null {
@@ -89,8 +95,9 @@ class ApiClient {
       const messages = toMessages(body, response.status);
 
       if (response.status === 401 && !AUTH_ENTRY_POINTS.includes(endpoint.split('?')[0])) {
+        // No hard reload: the page (and any unsaved input) stays until the user signs in again.
         this.setToken(null);
-        window.location.href = '/login';
+        this.onUnauthorized?.();
         throw new ApiError(401, ['Unauthorized']);
       }
 

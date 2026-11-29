@@ -1,8 +1,19 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { ReactNode } from 'react';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import { useAuth } from '../features/auth';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
+import { authApi } from '../api/endpoints';
 
 /** Event names of docs/api/ws-events.md; the Socket.IO event name equals the envelope `type`. */
 export const BOARD_EVENT_TYPES = [
@@ -38,9 +49,12 @@ type EventHandler = (event: RealtimeEvent) => void;
 
 const WS_ORIGIN = (import.meta.env.VITE_WS_URL as string | undefined) || window.location.origin;
 
-export function useWebSocket() {
+/** The gateway rejects a missing, expired or unknown-user token with this `connect_error` message. */
+const AUTH_ERROR = 'unauthorized';
+
+function useSocketConnection() {
   const socketRef = useRef<Socket | null>(null);
-  const { isAuthenticated, accessToken } = useAuth();
+  const { isAuthenticated, accessToken, expireSession } = useAuth();
   const handlersRef = useRef<Map<BoardEventType, Set<EventHandler>>>(new Map());
   const connectHandlersRef = useRef<Set<() => void>>(new Set());
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
@@ -63,8 +77,10 @@ export function useWebSocket() {
     // Reconnection never gives up by itself; this covers the cases where socket.io-client stops
     // (handshake rejected by the server, server-initiated close).
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let authExpired = false;
+    let closed = false;
     const retryLater = () => {
-      if (socket.active || retryTimer) return;
+      if (authExpired || closed || socket.active || retryTimer) return;
       retryTimer = setTimeout(() => {
         retryTimer = undefined;
         socket.connect();
@@ -84,8 +100,24 @@ export function useWebSocket() {
       retryLater();
     });
 
-    socket.on('connect_error', () => {
+    // The gateway emits this when the token's `exp` passes, then closes the socket.
+    socket.on('auth.expired', () => {
+      authExpired = true;
+      socket.disconnect();
+      expireSession();
+    });
+
+    socket.on('connect_error', (error: Error) => {
       setStatus('offline');
+      // The gateway also answers 'unauthorized' when verifying the token failed (database down), so
+      // ask REST before ending the session: a 401 there expires it (API client handler), anything
+      // else is a transient error and the socket retries.
+      if (error?.message === AUTH_ERROR) {
+        authApi.me({ silent: true }).then(retryLater, (err: unknown) => {
+          if (!(err instanceof ApiError && err.status === 401)) retryLater();
+        });
+        return;
+      }
       retryLater();
     });
 
@@ -96,12 +128,13 @@ export function useWebSocket() {
     });
 
     return () => {
+      closed = true;
       clearTimeout(retryTimer);
       api.setSocketId(null);
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [isAuthenticated, accessToken]);
+  }, [isAuthenticated, accessToken, expireSession]);
 
   /** No-op while disconnected: the `connect` handler joins again, with the same board. */
   const joinBoard = useCallback((boardId: string, onAck?: (ack: JoinAck) => void) => {
@@ -131,5 +164,26 @@ export function useWebSocket() {
     };
   }, []);
 
-  return { joinBoard, leaveBoard, on, onConnect, status, isConnected: status === 'connected' };
+  return useMemo(
+    () => ({ joinBoard, leaveBoard, on, onConnect, status, isConnected: status === 'connected' }),
+    [joinBoard, leaveBoard, on, onConnect, status]
+  );
+}
+
+type Realtime = ReturnType<typeof useSocketConnection>;
+
+const RealtimeContext = createContext<Realtime | null>(null);
+
+/**
+ * One Socket.IO connection per tab, shared by the header bell and the board page: a socket per
+ * consumer doubled the connections and let the wrong socket's id end up in `X-Socket-Id`.
+ */
+export function RealtimeProvider({ children }: { children: ReactNode }) {
+  return createElement(RealtimeContext.Provider, { value: useSocketConnection() }, children);
+}
+
+export function useWebSocket(): Realtime {
+  const realtime = useContext(RealtimeContext);
+  if (!realtime) throw new Error('useWebSocket must be used within a RealtimeProvider');
+  return realtime;
 }

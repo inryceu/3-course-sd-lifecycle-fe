@@ -28,13 +28,6 @@ vi.mock('../../hooks/useWebSocket', () => ({
     status: 'connected',
   }),
 }));
-vi.mock('../auth', () => ({
-  useAuth: vi.fn(() => ({
-    user: { id: 'u1' },
-    isAuthenticated: true,
-  })),
-}));
-
 vi.mock('../auth', () => ({ useAuth: () => ({ user: { id: 'u-admin' } }) }));
 
 function boardAs(myRole: BoardRole): BoardDetail {
@@ -168,7 +161,7 @@ describe('BoardPage cards', () => {
     ];
     expect(cardId).toBe('k1');
     expect(body.description).toBe('Cover the move logic');
-    expect(new Date(body.deadline).getDate()).toBe(1);
+    expect(body.deadline).toBe('2026-11-01T00:00:00.000Z'); // the calendar date, as UTC midnight
   });
 
   it('moves a card by drag and drop and rolls back when the backend rejects it', async () => {

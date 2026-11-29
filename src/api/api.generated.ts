@@ -260,7 +260,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Move a card to a column of the same board at a position (Member, Admin) */
+        /**
+         * Move a card to a column of the same board at a position (Member, Admin)
+         * @description A `columnId` that is not a column of the card's board answers 404, like an unknown id.
+         */
         patch: operations["moveCard"];
         trace?: never;
     };
@@ -399,7 +402,11 @@ export interface paths {
         /** Members and their roles */
         get: operations["listMembers"];
         put?: never;
-        /** Invite a registered user by e-mail with a role (Admin) */
+        /**
+         * Invite a registered user by e-mail with a role (Admin)
+         * @description Also stores a `board.invited` notification for the invitee (payload `boardId`,
+         *     `boardTitle`, `role`, `invitedBy`) and pushes it with `notification.created`.
+         */
         post: operations["inviteMember"];
         delete?: never;
         options?: never;
@@ -420,7 +427,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a member (Admin) */
+        /**
+         * Remove a member (Admin)
+         * @description The removed user's card assignments on the board are cleared in the same transaction,
+         *     so they get no further deadline reminders for it.
+         */
         delete: operations["removeMember"];
         options?: never;
         head?: never;
@@ -532,8 +543,7 @@ export interface paths {
         /** Card to issue links of a board (any member) */
         get: operations["listJiraMappings"];
         put?: never;
-        /** Link a card to an existing Jira issue (Member, Admin) */
-        post: operations["createJiraMapping"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -617,10 +627,11 @@ export interface paths {
         /**
          * Keep the Jira version or push the BoardSync version of a conflict (Admin)
          * @description `jira` reads the issue's current Jira status and moves the card to its column; nothing is
-         *     written to Jira. `boardsync` transitions the issue to the status of the conflict's
-         *     BoardSync column through the outbound status sync (one `sync_logs` row) and, when Jira
-         *     accepts it, moves the card back to that column. A conflict is resolved once; when the Jira
-         *     call fails the conflict stays unresolved.
+         *     written to Jira; when that Jira call fails the conflict stays unresolved. `boardsync`
+         *     resolves the conflict, moves the card back to the conflict's BoardSync column and queues
+         *     the matching Jira transition in the outbox in one transaction, without calling Jira in the
+         *     request; the worker sends it in the card's order and retries or dead-letters it like any
+         *     queued move. A conflict is resolved once.
          */
         post: operations["resolveJiraConflict"];
         delete?: never;
@@ -638,7 +649,9 @@ export interface paths {
         };
         /**
          * Sync logs of a board, newest first (Admin)
-         * @description Returns paginated sync logs with optional status filter. Cursor-based pagination.
+         * @description Returns paginated sync logs with optional status filter. Cursor-based pagination; a cursor
+         *     that is not a log of this board (for example one purged by the `SYNC_LOG_RETENTION_DAYS`
+         *     retention) answers 400.
          */
         get: operations["listJiraSyncLogs"];
         put?: never;
@@ -799,7 +812,12 @@ export interface components {
         RegisterRequest: {
             /** Format: email */
             email: string;
-            /** Format: password */
+            /**
+             * Format: password
+             * @description 8 to 72 characters and at most 72 bytes in UTF-8 (bcrypt ignores everything after
+             *     72 bytes), e.g. at most 36 Cyrillic letters. A longer password answers 400
+             *     `password must be at most 72 bytes in UTF-8`.
+             */
             password: string;
             displayName: string;
         };
@@ -1071,11 +1089,6 @@ export interface components {
             jiraIssueId: string;
             jiraProjectKey: string;
         };
-        CreateJiraMappingRequest: {
-            /** Format: uuid */
-            cardId: string;
-            jiraIssueKey: string;
-        };
         JiraConflict: {
             /** Format: uuid */
             id: string;
@@ -1182,7 +1195,8 @@ export interface components {
             /** @enum {string} */
             type: "deadline.reminder" | "jira.conflict" | "board.invited" | "jira.sync.failed";
             /**
-             * @description Per type. `jira.sync.failed` (a queued Jira move or comment mirror was dead-lettered;
+             * @description Per type. `board.invited` (sent to the invitee) carries `boardId`, `boardTitle`,
+             *     `role` and `invitedBy` (user id). `jira.sync.failed` (a queued Jira move or comment mirror was dead-lettered;
              *     sent to the board Admins and to the member who moved the card or wrote the comment,
              *     also through `notification.created`)
              *     carries `outboxId`, `boardId`, `cardId`, `jiraIssueKey`, `operation`, `attempts` and
@@ -2517,36 +2531,6 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-        };
-    };
-    createJiraMapping: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateJiraMappingRequest"];
-            };
-        };
-        responses: {
-            /** @description Mapping */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JiraMapping"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
         };
     };

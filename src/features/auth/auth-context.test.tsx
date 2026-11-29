@@ -1,7 +1,8 @@
 import { StrictMode } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
 import type { RegisterRequest } from '../../api/schema';
 import { AuthProvider, useAuth } from './AuthContext';
@@ -17,6 +18,8 @@ const mockSetToken = vi.fn<(token: string | null) => void>();
 const mockMe = vi.fn<(opts?: { silent?: boolean }) => Promise<unknown>>();
 const mockLogin = vi.fn<(body: unknown) => Promise<unknown>>();
 const mockRegister = vi.fn<(body: RegisterRequest) => Promise<unknown>>();
+let unauthorizedHandler: (() => void) | null = null;
+let queryClient: QueryClient;
 
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/client')>()),
@@ -24,6 +27,9 @@ vi.mock('../../api/client', async (importOriginal) => ({
     getToken: (): string | null => mockGetToken(),
     setToken: (token: string | null) => {
       mockSetToken(token);
+    },
+    setUnauthorizedHandler: (handler: (() => void) | null) => {
+      unauthorizedHandler = handler;
     },
   },
 }));
@@ -37,7 +43,7 @@ vi.mock('../../api/endpoints', () => ({
 }));
 
 function TestComponent() {
-  const { user, isAuthenticated, loading, login, register, logout } = useAuth();
+  const { user, isAuthenticated, loading, login, register, logout, sessionExpired } = useAuth();
 
   if (loading) return <div data-testid="loading">Loading...</div>;
 
@@ -45,6 +51,7 @@ function TestComponent() {
     <div>
       <div data-testid="auth-status">{isAuthenticated ? 'Logged In' : 'Logged Out'}</div>
       <div data-testid="user-name">{user?.displayName}</div>
+      {sessionExpired && <div data-testid="expired">Session expired</div>}
       <button onClick={() => void login('test@example.com', 'pass').catch(() => undefined)}>
         Login
       </button>
@@ -66,9 +73,11 @@ function TestComponent() {
 
 function renderProvider() {
   return render(
-    <AuthProvider>
-      <TestComponent />
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <TestComponent />
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -79,6 +88,7 @@ describe('AuthContext', () => {
     mockMe.mockReset();
     mockLogin.mockReset();
     mockRegister.mockReset();
+    queryClient = new QueryClient();
   });
 
   afterEach(() => {
@@ -127,9 +137,11 @@ describe('AuthContext', () => {
     // StrictMode mounts the effect twice: the first request is cancelled by the cleanup
     render(
       <StrictMode>
-        <AuthProvider>
-          <TestComponent />
-        </AuthProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <TestComponent />
+          </AuthProvider>
+        </QueryClientProvider>
       </StrictMode>
     );
     expect(resolvers).toHaveLength(2);
@@ -208,5 +220,39 @@ describe('AuthContext', () => {
       expect(screen.getByTestId('auth-status')).toHaveTextContent('Logged Out');
     });
     expect(mockSetToken).toHaveBeenCalledWith(null);
+  });
+  it('drops the cached data of the previous user on logout and on login (FE-1)', async () => {
+    mockGetToken.mockReturnValue('valid-token');
+    mockMe.mockResolvedValue({ id: 'u1', displayName: 'User A' });
+    mockLogin.mockResolvedValue(session);
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('auth-status')).toHaveTextContent('Logged In'));
+
+    queryClient.setQueryData(['boards'], [{ id: 'b-a', title: "A's private board" }]);
+    await userEvent.click(screen.getByText('Logout'));
+    expect(queryClient.getQueryData(['boards'])).toBeUndefined();
+
+    // Data fetched while logged out (or by a request still in flight) must not reach the next user.
+    queryClient.setQueryData(['notifications'], { items: [{ id: 'n-a' }] });
+    await userEvent.click(screen.getByText('Login'));
+    await waitFor(() => expect(screen.getByTestId('user-name')).toHaveTextContent('New User'));
+    expect(queryClient.getQueryData(['notifications'])).toBeUndefined();
+  });
+
+  it('keeps the page and marks the session expired when a request gets a 401 (FE-6)', async () => {
+    mockGetToken.mockReturnValue('valid-token');
+    mockMe.mockResolvedValue({ id: 'u1', displayName: 'Test User' });
+    mockLogin.mockResolvedValue(session);
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('auth-status')).toHaveTextContent('Logged In'));
+
+    act(() => unauthorizedHandler?.());
+
+    expect(screen.getByTestId('expired')).toBeInTheDocument();
+    expect(screen.getByTestId('auth-status')).toHaveTextContent('Logged In');
+    expect(mockSetToken).toHaveBeenLastCalledWith(null);
+
+    await userEvent.click(screen.getByText('Login'));
+    await waitFor(() => expect(screen.queryByTestId('expired')).not.toBeInTheDocument());
   });
 });
