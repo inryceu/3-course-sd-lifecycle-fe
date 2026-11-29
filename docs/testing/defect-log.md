@@ -17,12 +17,15 @@ has a test that failed before it.
 
 ## Summary
 
-| Severity | Found | Fixed on branch | Open | Deferred |
+| Severity | Found | Fixed | Open | Deferred |
 | --- | --- | --- | --- | --- |
 | Highest | 2 | 2 | 0 | 0 |
 | High | 5 | 5 | 0 | 0 |
-| Medium | 20 | 19 | 1 | 0 |
-| Low | 9 | 8 | 0 | 1 |
+| Medium | 21 | 21 | 0 | 0 |
+| Low | 10 | 9 | 0 | 1 |
+
+Status on 2026-11-29 (KAN-71, release v1.0.0): every fix above is merged to `dev` and `main` (Sprints 6-8)
+and CI is green there, so "fixed on branch" now means fixed. The Medium and Low rows include OPS-1 and OPS-2 below.
 
 Two campaign rows (TC-3, TC-9) found no defect and are not counted. "Fixed on branch" means committed and pushed to the ticket branch; it counts as done only after the
 branch is merged and CI is green on `dev`.
@@ -34,7 +37,7 @@ branch is merged and CI is green on `dev`.
 | TC-1 | Low | FE auth (test gap) | `register`, the silent `me()` restore, the stale-restore guard and a failed login were not asserted in `AuthContext` tests. Mutations of each passed the suite. | KAN-56, `aff3afa` | Fixed |
 | TC-2 | Low | FE auth (test quality) | Auth tests rejected with a plain `Error`, spies leaked on assertion failure, three `no-unsafe-return` lint warnings. | KAN-56, `aff3afa` | Fixed |
 | TC-3 | Low | BE auth | No gap found. Auth application services 94.3% and 90.0% lines, `jwt-auth.guard` 100%. Expired and tampered tokens and role violations are tested at unit and e2e level. | KAN-56 (no change) | Closed, no defect |
-| TC-4 | Medium | BE contract tests | OpenAPI response validation sits in three setup helpers (register, create board, create card, happy path only). Error bodies and most endpoints are not validated. | KAN-57, backend PR 77 | Open, owner of KAN-57 |
+| TC-4 | Medium | BE contract tests | OpenAPI response validation sits in three setup helpers (register, create board, create card, happy path only). Error bodies and most endpoints are not validated. | KAN-57, backend `test/openapi-setup.ts` (merged in Sprint 6, backend PR 81) | Fixed: every supertest response in the e2e suites, error bodies included, is validated against `openapi.yaml`. Re-checked 2026-11-29 (KAN-71) |
 | TC-5 | Medium | E2E performance | The 2 s load test ran in parallel with other journeys and could be rescued by the CI retry, so a slow run could pass. | KAN-65, `794f3f4` | Fixed |
 | TC-6 | Medium | E2E performance | 100 cards were created concurrently in one column (position race, possible 429). | KAN-65, `794f3f4` | Fixed |
 | TC-7 | Low | E2E performance | The layout check ran after the timing assertion, so one failure hid the other. | KAN-65, `794f3f4` | Fixed |
@@ -90,6 +93,21 @@ branch is merged and CI is green on `dev`.
 | RV-26 | Medium | FE Jira sync | Resolving did not refresh the board query. | Fixed |
 | RV-27 | Low | FE boards | Deadline badge was not recomputed over time; the deadline row did not wrap at 375 px. | Fixed |
 | RV-28 | Low | FE notifications | `jira.conflict` notifications showed the raw type string. | Fixed |
+
+## Realtime and operations review for v1.0.0 (KAN-71, 2026-11-29)
+
+Open realtime/ops defects before the release: none of severity High or above. The realtime rows
+(RV-8 to RV-13) are fixed and covered by KAN-62 (socket hook tests) and KAN-63 (propagation timing
+e2e). The demo rehearsal and the restore drill (backend `docs/runbooks/demo.md`,
+`docs/runbooks/db-restore.md`) found two new defects, both fixed in KAN-71:
+
+| ID | Severity | Area | Defect | Ticket / fix | Status |
+| --- | --- | --- | --- | --- | --- |
+| OPS-1 | Medium | Ops, Compose | `docker-compose.full.yml` fixes container, network, volume and image names (`boardsync-full-*`, `boardsync-backend:full`), so a second copy of the stack (a demo, a drill) cannot run next to the team's stack and a build under another project name would replace the team's images. | KAN-71: overlay `docker-compose.demo.yml` resets the names and tags the images `:demo`; verified by running `boardsync-demo` next to `boardsync-full` | Fixed |
+| OPS-2 | Low | FE notifications | A `jira.sync.failed` notification (outbox dead letter, KAN-46) showed the raw type string in the bell and opened the board instead of the Jira sync page, the same class as RV-28. | KAN-71: readable text with the issue key and error code, links to `/jira-sync`; test `notifications-bell.test.tsx` failed before the fix | Fixed |
+
+Realtime and ops checks re-run on the final build in the rehearsal: a move made in one session
+appeared in another open session after 53 ms; backup 0.8 s, restore drill back in service in 31 s.
 
 ## Deferred
 

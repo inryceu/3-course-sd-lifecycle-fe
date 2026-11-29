@@ -122,6 +122,18 @@ docker compose --env-file .env.full -f docker-compose.full.yml up --build
 
 **Making "Connect Jira" work.** The placeholder values in `.env.full.example` are enough to start the stack, but connecting Jira needs a real Atlassian OAuth 2.0 (3LO) app: put its `JIRA_CLIENT_ID` and `JIRA_CLIENT_SECRET` into `.env.full`, and register `http://localhost:<WEB_PORT>/jira/callback` as the app's callback URL (it must equal the derived `JIRA_REDIRECT_URI`). Without it the first user-guide step ends in an OAuth error. The app, scopes and who may authorise it are described in the backend's [`docs/jira-sandbox.md`](https://github.com/inryceu/3-course-sd-lifecycle-be/blob/dev/docs/jira-sandbox.md).
 
+#### Demo environment with seed data (T-60)
+
+From the backend repo (frontend checked out next to it), one command builds, starts and seeds an isolated copy of the full stack (Compose project `boardsync-demo`, it does not touch a running full stack):
+
+```bash
+cd ../3-course-sd-lifecycle-be
+pnpm demo          # -> http://localhost:8095, sign in as olena.owner@example.com / demo-password-2026
+pnpm demo:down     # remove it with its data
+```
+
+Four users (ADMIN, two MEMBERs, VIEWER), one board with columns, labels, comments and cards with `DEMO-*` Jira keys. No Jira site is connected. Demo script, seed details and the rehearsal record: backend [`docs/runbooks/demo.md`](https://github.com/inryceu/3-course-sd-lifecycle-be/blob/dev/docs/runbooks/demo.md).
+
 #### 3. Production-like stack with TLS (backend repo's `docker-compose.prod.yml`)
 
 Run from `../3-course-sd-lifecycle-be`. The profile starts postgres, the backend and an nginx that terminates TLS (1.2 and 1.3 only), redirects HTTP to HTTPS and proxies REST and Socket.IO (`wss://`). Only nginx publishes ports; the backend applies migrations before it starts listening.
