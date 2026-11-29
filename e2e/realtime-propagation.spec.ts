@@ -123,8 +123,11 @@ test.describe('Real-time propagation (T-XX)', () => {
     // 4. USER A adds a comment
     const commentStart = Date.now();
 
-    await pageA.fill('textarea[aria-label="New comment"]', 'This is a test comment');
-    await pageA.click('button[type="submit"]');
+    const commentInputA = pageA.locator('textarea[aria-label="New comment"]');
+    const commentFormA = pageA.locator('form').filter({ has: commentInputA });
+
+    await commentInputA.fill('This is a test comment');
+    await commentFormA.locator('button[type="submit"]').click();
 
     // Wait for the comment to appear on user B's page
     await expect(pageB.getByText('This is a test comment').first()).toBeVisible();
