@@ -16,6 +16,7 @@ interface NotificationPayload {
   jiraIssueKey?: string;
   boardStatus?: string;
   jiraStatus?: string;
+  operation?: string;
 }
 
 function describe(notification: Notification): string {
@@ -26,6 +27,10 @@ function describe(notification: Notification): string {
   }
   if (notification.type === 'jira.conflict') {
     return `Sync conflict on ${payload.jiraIssueKey ?? 'a card'}: BoardSync "${payload.boardStatus ?? '?'}" vs Jira "${payload.jiraStatus ?? '?'}"`;
+  }
+  if (notification.type === 'jira.sync.failed') {
+    const what = payload.operation === 'ADD_COMMENT' ? 'comment' : 'status';
+    return `Jira ${what} sync failed for ${payload.jiraIssueKey ?? 'a card'}`;
   }
   return notification.type;
 }
