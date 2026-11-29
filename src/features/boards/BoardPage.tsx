@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
+import { ApiError } from '../../api/client';
 import { boardsApi, cardsApi, columnsApi } from '../../api/endpoints';
 import type { BoardDetail } from '../../api/schema';
 import { useWebSocket } from '../../hooks/useWebSocket';
@@ -37,6 +38,8 @@ export function BoardPage() {
     data: board,
     isLoading,
     isError,
+    error,
+    refetch,
   } = useQuery({
     queryKey,
     queryFn: () => boardsApi.get(boardId),
@@ -125,6 +128,18 @@ export function BoardPage() {
   });
 
   if (isLoading) return <p>Loading board...</p>;
+  // The API answers 403 and 404 alike for boards the user may not see.
+  const notFound = error instanceof ApiError && (error.status === 404 || error.status === 403);
+  if (isError && !notFound) {
+    return (
+      <div role="alert">
+        <p>Could not load the board.</p>
+        <button type="button" className="btn-secondary text-sm mt-2" onClick={() => void refetch()}>
+          Retry
+        </button>
+      </div>
+    );
+  }
   if (isError || !board) return <p role="alert">Board not found.</p>;
 
   const canEditStructure = board.myRole === 'ADMIN';

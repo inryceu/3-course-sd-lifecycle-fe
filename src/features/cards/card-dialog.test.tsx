@@ -417,5 +417,22 @@ describe('CardDialog', () => {
       await user.click(backdrop);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+
+    it('Esc asks before discarding unsaved edits (N5)', async () => {
+      const user = userEvent.setup();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const { onClose } = renderDialog();
+      await user.type(screen.getByLabelText('Title'), '!');
+
+      await user.keyboard('{Escape}');
+      expect(confirm).toHaveBeenCalledWith('Discard unsaved changes?');
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Title')).toHaveValue('Test Card!');
+
+      confirm.mockReturnValue(true);
+      await user.keyboard('{Escape}');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      confirm.mockRestore();
+    });
   });
 });
