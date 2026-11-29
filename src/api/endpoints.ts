@@ -26,6 +26,9 @@ import type {
   Label,
   JiraSyncLogPage,
   JiraSyncStatus,
+  OutboxEntry,
+  OutboxPage,
+  OutboxRequeueSummary,
 } from './schema';
 
 type Schemas = components['schemas'];
@@ -171,6 +174,20 @@ export const jiraApi = {
     if (params?.cursor) query.set('cursor', params.cursor);
     return api.get<JiraSyncLogPage>(`/jira/sync-logs?${query.toString()}`);
   },
+
+  outbox: (boardId: string, params: { status: OutboxEntry['status']; cursor?: string }) => {
+    const query = new URLSearchParams({ boardId, status: params.status });
+    if (params.cursor) query.set('cursor', params.cursor);
+    return api.get<OutboxPage>(`/jira/sync/outbox?${query.toString()}`);
+  },
+
+  requeueOutbox: (outboxId: string) =>
+    api.post<OutboxEntry>(`/jira/sync/outbox/${outboxId}/requeue`, undefined, { silent: true }),
+
+  requeueDeadOutbox: (boardId: string) =>
+    api.post<OutboxRequeueSummary>(
+      `/jira/sync/outbox/requeue-dead?boardId=${encodeURIComponent(boardId)}`
+    ),
 };
 
 export const labelsApi = {
