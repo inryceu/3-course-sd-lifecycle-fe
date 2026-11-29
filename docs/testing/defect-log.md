@@ -27,8 +27,7 @@ has a test that failed before it.
 Status on 2026-11-29 (KAN-71, release v1.0.0): every fix above is merged to `dev` and `main` (Sprints 6-8)
 and CI is green there, so "fixed on branch" now means fixed. The Medium and Low rows include OPS-1 and OPS-2 below.
 
-Two campaign rows (TC-3, TC-9) found no defect and are not counted. "Fixed on branch" means committed and pushed to the ticket branch; it counts as done only after the
-branch is merged and CI is green on `dev`.
+Two campaign rows (TC-3, TC-9) found no defect and are not counted. "Fixed" means merged to `dev` and `main` with CI green there; OPS-1 and OPS-2 are fixed in the KAN-71 PRs.
 
 ## Defects from the test campaigns
 
