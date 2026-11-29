@@ -17,7 +17,6 @@ pnpm-debug.log*
 .gitignore
 .gitattributes
 Dockerfile*
-docker-compose*
 .dockerignore
 *.md
 !README.md

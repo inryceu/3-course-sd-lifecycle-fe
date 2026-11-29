@@ -4,8 +4,9 @@ import path from 'path';
 
 // Tests run in a zone east of UTC so date-only handling (KAN-42 deadlines) is exercised the way
 // most users see it. Set here, in the main process, so every worker inherits it; vi.stubEnv('TZ')
-// inside a worker thread does not change the zone on Linux.
-process.env.TZ = 'Europe/Kyiv';
+// inside a worker thread does not change the zone on Linux. CI runs the suite once more with
+// VITEST_TZ=America/New_York (west of UTC), where a date shown from local time is a day early.
+process.env.TZ = process.env.VITEST_TZ || 'Europe/Kyiv';
 
 export default defineConfig({
   plugins: [react()],

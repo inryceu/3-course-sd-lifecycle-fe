@@ -21,7 +21,6 @@
 /src/hooks/useWebSocket.ts          @KyryloBB
 /.github/workflows/                 @KyryloBB
 /Dockerfile                         @KyryloBB
-/docker-compose*.yml                @KyryloBB
 /nginx/                             @KyryloBB
 /scripts/setup-branch-protection.sh @KyryloBB
 

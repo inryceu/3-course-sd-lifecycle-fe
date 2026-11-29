@@ -8,7 +8,7 @@ import { cardsApi, labelsApi, commentsApi, jiraApi } from '../../api/endpoints';
 import { textOn } from './card-utils';
 
 // A zone east of UTC: local midnight is the previous UTC day.
-// TZ is set to Europe/Kyiv in vitest.config.ts (main process), see the assertion below.
+// TZ is set to Europe/Kyiv (or VITEST_TZ) in vitest.config.ts (main process), see the assertion below.
 
 vi.mock('../../api/endpoints', () => ({
   cardsApi: { update: vi.fn(), assign: vi.fn(), delete: vi.fn() },
@@ -143,7 +143,7 @@ describe('CardDialog', () => {
 
   describe('deadline (date-only, east of UTC)', () => {
     it('shows the stored UTC date', () => {
-      expect(new Date(2026, 2, 10).getTimezoneOffset()).toBe(-120); // the TZ stub is effective
+      expect(new Date(2026, 2, 10).getTimezoneOffset()).not.toBe(0); // the TZ stub is effective
       renderDialog();
       expect(screen.getByLabelText('Deadline')).toHaveValue('2026-03-10');
     });
@@ -407,6 +407,28 @@ describe('CardDialog', () => {
       expect(closeBtn).toBeInTheDocument();
     });
 
+    it('lets Tab reach the session-expired banner behind the dialog', async () => {
+      const user = userEvent.setup();
+      const banner = document.createElement('div');
+      banner.setAttribute('data-session-banner', '');
+      banner.innerHTML = '<button type="button">Sign in again</button>';
+      document.body.appendChild(banner);
+      renderDialog();
+      await screen.findByRole('link', { name: /KAN-123/ });
+      const dialog = screen.getByRole('dialog');
+      const tabbable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])'
+        )
+      );
+      tabbable[tabbable.length - 1].focus();
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Sign in again' })).toHaveFocus();
+      await user.tab();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      banner.remove();
+    });
+
     it('backdrop click closes a clean dialog but not one with unsaved edits', async () => {
       const user = userEvent.setup();
       const { onClose, container } = renderDialog();
@@ -416,6 +438,23 @@ describe('CardDialog', () => {
       await user.type(screen.getByLabelText('Title'), '!');
       await user.click(backdrop);
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('Esc asks before discarding unsaved edits (N5)', async () => {
+      const user = userEvent.setup();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const { onClose } = renderDialog();
+      await user.type(screen.getByLabelText('Title'), '!');
+
+      await user.keyboard('{Escape}');
+      expect(confirm).toHaveBeenCalledWith('Discard unsaved changes?');
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Title')).toHaveValue('Test Card!');
+
+      confirm.mockReturnValue(true);
+      await user.keyboard('{Escape}');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      confirm.mockRestore();
     });
   });
 });

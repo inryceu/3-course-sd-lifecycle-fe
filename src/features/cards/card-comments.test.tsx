@@ -1,4 +1,6 @@
-import { screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
@@ -80,5 +82,67 @@ describe('CardComments Jira sync indicator', () => {
     renderComments(null);
     await screen.findAllByText('Hello');
     expect(screen.queryByText(/Jira/)).not.toBeInTheDocument();
+  });
+});
+
+describe('CardComments after a remote deletion (FE-2)', () => {
+  const create = commentsApi.create as unknown as Mock;
+  const mine = {
+    id: 'com9',
+    cardId: 'c1',
+    authorId: 'u1',
+    text: 'Written in this session',
+    syncedToJira: false,
+    createdAt: new Date().toISOString(),
+  };
+
+  beforeEach(() => {
+    list.mockReset();
+    create.mockReset();
+  });
+
+  it('drops a comment written in this session once a refetch no longer returns it', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    list.mockResolvedValue({ items: [] });
+    create.mockResolvedValue(mine);
+    render(
+      <QueryClientProvider client={client}>
+        <CardComments cardId="c1" canEdit isAdmin={false} members={[]} />
+      </QueryClientProvider>
+    );
+    await screen.findByText('No comments yet.');
+
+    await userEvent.type(screen.getByLabelText('New comment'), 'Written in this session');
+    list.mockResolvedValue({ items: [mine] });
+    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Written in this session')).toBeInTheDocument();
+
+    // An Admin deletes it elsewhere; BoardPage invalidates ['comments'] on board.updated.
+    list.mockResolvedValue({ items: [] });
+    await act(() => client.invalidateQueries({ queryKey: ['comments'] }));
+
+    await waitFor(() =>
+      expect(screen.queryByText('Written in this session')).not.toBeInTheDocument()
+    );
+  });
+
+  it('keeps a comment of this session while older pages are still unloaded', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    list.mockResolvedValue({ items: [{ ...mine, id: 'old', text: 'Oldest' }], nextCursor: 'p2' });
+    create.mockResolvedValue(mine);
+    render(
+      <QueryClientProvider client={client}>
+        <CardComments cardId="c1" canEdit isAdmin={false} members={[]} />
+      </QueryClientProvider>
+    );
+    await screen.findByText('Oldest');
+
+    await userEvent.type(screen.getByLabelText('New comment'), 'Written in this session');
+    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    await act(() => client.invalidateQueries({ queryKey: ['comments'] }));
+
+    expect(screen.getByText('Written in this session')).toBeInTheDocument();
   });
 });

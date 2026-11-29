@@ -1,14 +1,22 @@
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { BOARD_EVENT_TYPES, useWebSocket } from './useWebSocket';
+import { createElement } from 'react';
+import type { ReactNode } from 'react';
+import { BOARD_EVENT_TYPES, RealtimeProvider, useWebSocket } from './useWebSocket';
 import { useAuth } from '../features/auth';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
+import { authApi } from '../api/endpoints';
 import { io } from 'socket.io-client';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 vi.mock('../features/auth', () => ({ useAuth: vi.fn() }));
+vi.mock('../api/endpoints', () => ({ authApi: { me: vi.fn() } }));
 
 type Listener = (...args: unknown[]) => void;
+
+const wrapper = ({ children }: { children: ReactNode }) =>
+  createElement(RealtimeProvider, null, children);
+const expireSession = vi.fn();
 
 function createSocket() {
   const listeners = new Map<string, Listener>();
@@ -35,6 +43,7 @@ describe('useWebSocket', () => {
       isAuthenticated: true,
       accessToken: 'test-token',
       user: { id: 'u1' },
+      expireSession,
     } as never);
   });
 
@@ -44,7 +53,7 @@ describe('useWebSocket', () => {
   });
 
   it('connects with backoff and without an attempts cap', () => {
-    renderHook(() => useWebSocket());
+    renderHook(() => useWebSocket(), { wrapper });
     const options = vi.mocked(io).mock.calls[0][1] as Record<string, unknown>;
     expect(options).toMatchObject({
       auth: { token: 'test-token' },
@@ -61,18 +70,18 @@ describe('useWebSocket', () => {
       accessToken: null,
       user: null,
     } as never);
-    renderHook(() => useWebSocket());
+    renderHook(() => useWebSocket(), { wrapper });
     expect(io).not.toHaveBeenCalled();
   });
 
   it('disconnects on unmount', () => {
-    const { unmount } = renderHook(() => useWebSocket());
+    const { unmount } = renderHook(() => useWebSocket(), { wrapper });
     unmount();
     expect(socket.disconnect).toHaveBeenCalled();
   });
 
   it('goes connecting -> connected -> offline and runs connect handlers', () => {
-    const { result } = renderHook(() => useWebSocket());
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
     const handler = vi.fn();
     act(() => void result.current.onConnect(handler));
     expect(result.current.status).toBe('connecting');
@@ -88,8 +97,8 @@ describe('useWebSocket', () => {
   it('shows offline on connect_error and retries by hand once the client stopped retrying', () => {
     vi.useFakeTimers();
     socket.active = false;
-    const { result } = renderHook(() => useWebSocket());
-    act(() => socket.fire('connect_error', new Error('unauthorized')));
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
+    act(() => socket.fire('connect_error', new Error('websocket error')));
     expect(result.current.status).toBe('offline');
     expect(socket.connect).not.toHaveBeenCalled();
     act(() => void vi.advanceTimersByTime(5000));
@@ -98,14 +107,14 @@ describe('useWebSocket', () => {
 
   it('leaves reconnection to socket.io-client while it is active', () => {
     vi.useFakeTimers();
-    renderHook(() => useWebSocket());
+    renderHook(() => useWebSocket(), { wrapper });
     act(() => socket.fire('connect_error', new Error('xhr poll error')));
     act(() => void vi.advanceTimersByTime(10000));
     expect(socket.connect).not.toHaveBeenCalled();
   });
 
   it('sends the socket id on REST mutations while connected and clears it on disconnect', () => {
-    renderHook(() => useWebSocket());
+    renderHook(() => useWebSocket(), { wrapper });
     act(() => socket.fire('connect'));
     const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
       Promise.resolve(new Response('{}', { status: 200 }))
@@ -122,7 +131,7 @@ describe('useWebSocket', () => {
   });
 
   it('emits board:join with an ack callback only while connected, and board:leave', () => {
-    const { result } = renderHook(() => useWebSocket());
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
     const onAck = vi.fn();
 
     act(() => result.current.joinBoard('board-1', onAck));
@@ -144,7 +153,7 @@ describe('useWebSocket', () => {
   });
 
   it('registers and unregisters event handlers, including member.removed', () => {
-    const { result } = renderHook(() => useWebSocket());
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
     const handler = vi.fn();
     let off = () => {};
     act(() => {
@@ -160,7 +169,7 @@ describe('useWebSocket', () => {
   });
 
   it('delivers events caused by the same user (the server skips the sending socket)', () => {
-    const { result } = renderHook(() => useWebSocket());
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
     const handler = vi.fn();
     act(() => void result.current.on('card.created', handler));
     socket.fire('card.created', { type: 'card.created', actorId: 'u1', payload: {} });
@@ -168,7 +177,7 @@ describe('useWebSocket', () => {
   });
 
   it.each(BOARD_EVENT_TYPES)('forwards %s to its handlers', (type) => {
-    const { result } = renderHook(() => useWebSocket());
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
     const handler = vi.fn();
     act(() => void result.current.on(type, handler));
     const event = { type, boardId: 'b1', actorId: 'u2', origin: 'user', payload: { id: 1 } };
@@ -177,7 +186,7 @@ describe('useWebSocket', () => {
   });
 
   it('delivers to every handler of a type, and unregistering one keeps the others', () => {
-    const { result } = renderHook(() => useWebSocket());
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
     const first = vi.fn();
     const second = vi.fn();
     let offFirst = () => {};
@@ -193,7 +202,7 @@ describe('useWebSocket', () => {
   });
 
   it('clears the socket id on unmount, so the server never skips a later session', () => {
-    const { unmount } = renderHook(() => useWebSocket());
+    const { unmount } = renderHook(() => useWebSocket(), { wrapper });
     act(() => socket.fire('connect'));
     const setSocketId = vi.spyOn(api, 'setSocketId');
     unmount();
@@ -201,11 +210,25 @@ describe('useWebSocket', () => {
     setSocketId.mockRestore();
   });
 
+  it('on auth.expired from the server marks the session expired and stops retrying', () => {
+    vi.useFakeTimers();
+    renderHook(() => useWebSocket(), { wrapper });
+    act(() => socket.fire('connect'));
+    // The gateway emits auth.expired when the token's exp passes, then closes the socket.
+    act(() => socket.fire('auth.expired', { expiredAt: '2026-11-29T12:00:00.000Z' }));
+    socket.active = false;
+    act(() => socket.fire('disconnect', 'io server disconnect'));
+    expect(expireSession).toHaveBeenCalledTimes(1);
+    expect(socket.disconnect).toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(30_000));
+    expect(socket.connect).not.toHaveBeenCalled();
+  });
+
   it('retries by hand after 5 s, not earlier', () => {
     vi.useFakeTimers();
     socket.active = false;
-    renderHook(() => useWebSocket());
-    act(() => socket.fire('connect_error', new Error('unauthorized')));
+    renderHook(() => useWebSocket(), { wrapper });
+    act(() => socket.fire('connect_error', new Error('websocket error')));
     act(() => void vi.advanceTimersByTime(4999));
     expect(socket.connect).not.toHaveBeenCalled();
     act(() => void vi.advanceTimersByTime(1));
@@ -216,7 +239,7 @@ describe('useWebSocket', () => {
     vi.useFakeTimers();
     socket.active = false;
     socket.connected = false;
-    const { result } = renderHook(() => useWebSocket());
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
     const refetch = vi.fn();
     act(() => {
       result.current.onConnect(() =>
@@ -238,5 +261,76 @@ describe('useWebSocket', () => {
     expect(refetch).not.toHaveBeenCalled();
     act(() => ack({ ok: true }));
     expect(refetch).toHaveBeenCalledTimes(1);
+  });
+  it('stops retrying when the server rejects the token and REST confirms it is invalid (FE-6)', async () => {
+    vi.useFakeTimers();
+    socket.active = false;
+    // The 401 of /auth/me makes the API client expire the session (AuthProvider's handler).
+    vi.mocked(authApi.me).mockRejectedValue(new ApiError(401, ['Unauthorized']));
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
+    // The gateway rejects the handshake with next(new Error('unauthorized')).
+    await act(async () => {
+      socket.fire('connect_error', new Error('unauthorized'));
+      await Promise.resolve();
+    });
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(authApi.me).toHaveBeenCalledTimes(1);
+    expect(socket.connect).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('offline');
+  });
+
+  it('keeps the session and retries when REST still accepts the token (gateway could not verify it)', async () => {
+    vi.useFakeTimers();
+    socket.active = false;
+    vi.mocked(authApi.me).mockResolvedValue({ id: 'u1' } as never);
+    renderHook(() => useWebSocket(), { wrapper });
+    // The gateway also answers 'unauthorized' when verifying the token threw (database down).
+    await act(async () => {
+      socket.fire('connect_error', new Error('unauthorized'));
+      await Promise.resolve();
+    });
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(expireSession).not.toHaveBeenCalled();
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens one socket per tab, shared by every consumer (FE-7)', () => {
+    const { result } = renderHook(() => [useWebSocket(), useWebSocket()] as const, { wrapper });
+    const header = vi.fn();
+    const board = vi.fn();
+    act(() => {
+      result.current[0].on('notification.created', header);
+      result.current[1].on('card.created', board);
+    });
+    socket.fire('notification.created', { type: 'notification.created', payload: {} });
+    socket.fire('card.created', { type: 'card.created', payload: {} });
+
+    expect(io).toHaveBeenCalledTimes(1);
+    expect(header).toHaveBeenCalledTimes(1);
+    expect(board).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the new socket id after a reconnect (FE-7)', () => {
+    renderHook(() => useWebSocket(), { wrapper });
+    act(() => socket.fire('connect'));
+    act(() => socket.fire('disconnect', 'transport close'));
+    socket.id = 'sock-2';
+    act(() => socket.fire('connect'));
+
+    const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(new Response('{}', { status: 200 }))
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    void api.post('/x', {});
+    expect((fetchMock.mock.calls[0][1].headers as Record<string, string>)['X-Socket-Id']).toBe(
+      'sock-2'
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it('refuses to run outside the provider', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => renderHook(() => useWebSocket())).toThrow(/RealtimeProvider/);
+    quiet.mockRestore();
   });
 });

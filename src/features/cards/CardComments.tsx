@@ -33,21 +33,32 @@ export function CardComments({
   const [text, setText] = useState('');
   // Comments created in this session. Shown after the loaded pages so a new comment stays
   // visible while older pages are still unloaded; deduplicated once a page contains it.
-  const [added, setAdded] = useState<Comment[]>([]);
+  // `savedAt` is when the server confirmed it (absent while the request is in flight).
+  const [added, setAdded] = useState<(Comment & { savedAt?: number })[]>([]);
 
   const queryKey = ['comments', cardId];
 
-  const { data, isLoading, isError, hasNextPage, fetchNextPage, isFetchingNextPage } =
-    useInfiniteQuery({
-      queryKey,
-      queryFn: ({ pageParam }) => commentsApi.list(cardId, pageParam),
-      initialPageParam: undefined as string | undefined,
-      getNextPageParam: (page: CommentPage) => page.nextCursor ?? undefined,
-    });
+  const {
+    data,
+    dataUpdatedAt,
+    isLoading,
+    isError,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey,
+    queryFn: ({ pageParam }) => commentsApi.list(cardId, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: CommentPage) => page.nextCursor ?? undefined,
+  });
 
   const loaded = data?.pages.flatMap((p) => p.items) ?? [];
   const loadedIds = new Set(loaded.map((c) => c.id));
-  const comments = [...loaded, ...added.filter((c) => !loadedIds.has(c.id))];
+  // Oldest first: with every page loaded, a saved comment missing from a later fetch was deleted.
+  const stillExists = (c: (typeof added)[number]) =>
+    hasNextPage || c.savedAt === undefined || c.savedAt >= dataUpdatedAt;
+  const comments = [...loaded, ...added.filter((c) => !loadedIds.has(c.id) && stillExists(c))];
 
   // A pending comment is re-checked once its grace is over: refetch (it may have synced) and
   // re-render (otherwise it is shown as pending).
@@ -88,7 +99,9 @@ export function CardComments({
       return { tempId: temp.id };
     },
     onSuccess: (created, _text, context) => {
-      setAdded((a) => a.map((c) => (c.id === context?.tempId ? created : c)));
+      setAdded((a) =>
+        a.map((c) => (c.id === context?.tempId ? { ...created, savedAt: Date.now() } : c))
+      );
       setText('');
       onDraftChange?.(false);
     },
