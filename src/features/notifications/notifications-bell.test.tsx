@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import type { Notification } from '../../api/schema';
 import type { RealtimeEvent } from '../../hooks/useWebSocket';
@@ -7,7 +9,10 @@ import { renderWithProviders } from '../../test-utils';
 import { NotificationsBell } from './NotificationsBell';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), markRead: vi.fn() }));
-const socket = vi.hoisted(() => ({ handlers: new Map<string, (event: unknown) => void>() }));
+const socket = vi.hoisted(() => ({
+  handlers: new Map<string, (event: unknown) => void>(),
+  connect: new Set<() => void>(),
+}));
 vi.mock('../../api/endpoints', () => ({ notificationsApi: api }));
 vi.mock('../../hooks/useWebSocket', () => ({
   useWebSocket: () => ({
@@ -16,6 +21,10 @@ vi.mock('../../hooks/useWebSocket', () => ({
     on: (type: string, handler: (event: unknown) => void) => {
       socket.handlers.set(type, handler);
       return () => socket.handlers.delete(type);
+    },
+    onConnect: (handler: () => void) => {
+      socket.connect.add(handler);
+      return () => socket.connect.delete(handler);
     },
   }),
 }));
@@ -37,6 +46,7 @@ beforeEach(() => {
   api.list.mockReset();
   api.markRead.mockReset();
   socket.handlers.clear();
+  socket.connect.clear();
 });
 
 describe('NotificationsBell', () => {
@@ -189,5 +199,58 @@ describe('NotificationsBell', () => {
     );
     expect(link).toHaveTextContent('Jira comment sync failed for KAN-7');
     expect(link).not.toHaveTextContent('(');
+  });
+  it('refetches the notifications after the socket reconnects (FE-4)', async () => {
+    api.list.mockResolvedValue({ items: [], nextCursor: null });
+    renderWithProviders(<NotificationsBell />);
+    await screen.findByRole('button', { name: 'Notifications' });
+    expect(api.list).toHaveBeenCalledTimes(1);
+
+    // A reminder was created while the socket was down: events are at-most-once.
+    api.list.mockResolvedValue({ items: [reminder('n3', 'Missed')], nextCursor: null });
+    act(() => socket.connect.forEach((handler) => handler()));
+
+    expect(
+      await screen.findByRole('button', { name: 'Notifications (1 unread)' })
+    ).toBeInTheDocument();
+    expect(api.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes the board list when the user is invited to a board (FE-5)', async () => {
+    api.list.mockResolvedValue({ items: [], nextCursor: null });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['boards'], []);
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <NotificationsBell />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Notifications' }));
+
+    const invite: Notification = {
+      id: 'n8',
+      type: 'board.invited',
+      payload: { boardId: 'b7', boardTitle: 'Roadmap', role: 'MEMBER' },
+      readAt: null,
+      createdAt: '2026-11-29T09:00:00.000Z',
+    };
+    act(() =>
+      socket.handlers.get('notification.created')?.({
+        type: 'notification.created',
+        boardId: 'b7',
+        origin: 'user',
+        occurredAt: '2026-11-29T09:00:00.000Z',
+        payload: { recipientId: 'u1', notification: invite },
+      })
+    );
+
+    expect(client.getQueryState(['boards'])?.isInvalidated).toBe(true);
+    const link = await within(
+      screen.getByRole('region', { name: 'Notifications list' })
+    ).findByRole('link');
+    expect(link).toHaveTextContent('You were added to the board "Roadmap"');
+    expect(link).toHaveAttribute('href', '/boards/b7');
   });
 });

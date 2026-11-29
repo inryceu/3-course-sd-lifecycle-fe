@@ -11,6 +11,7 @@ const notificationsKey = ['notifications'] as const;
 interface NotificationPayload {
   cardId?: string;
   boardId?: string;
+  boardTitle?: string;
   cardTitle?: string;
   deadline?: string;
   jiraIssueKey?: string;
@@ -25,6 +26,11 @@ function describe(notification: Notification): string {
   if (notification.type === 'deadline.reminder') {
     const due = payload.deadline ? new Date(payload.deadline).toLocaleString() : 'soon';
     return `"${payload.cardTitle ?? 'Card'}" is due ${due}`;
+  }
+  if (notification.type === 'board.invited') {
+    return payload.boardTitle
+      ? `You were added to the board "${payload.boardTitle}"`
+      : 'You were added to a board';
   }
   if (notification.type === 'jira.conflict') {
     return `Sync conflict on ${payload.jiraIssueKey ?? 'a card'}: BoardSync "${payload.boardStatus ?? '?'}" vs Jira "${payload.jiraStatus ?? '?'}"`;
@@ -49,7 +55,7 @@ function hrefOf(notification: Notification): string | undefined {
 /** Header bell: unread count, the user's notifications (newest first), mark read, live updates. */
 export function NotificationsBell() {
   const queryClient = useQueryClient();
-  const { on } = useWebSocket();
+  const { on, onConnect } = useWebSocket();
   const [open, setOpen] = useState(false);
 
   const { data } = useQuery({ queryKey: notificationsKey, queryFn: () => notificationsApi.list() });
@@ -69,11 +75,21 @@ export function NotificationsBell() {
               }
             : page
         );
+        // A new membership: the board list (and the Jira page) must show the board.
+        if (notification.type === 'board.invited') {
+          void queryClient.invalidateQueries({ queryKey: ['boards'] });
+        }
         toast(describe(notification), {
           icon: notification.type === 'jira.conflict' ? '⚠️' : '⏰',
         });
       }),
     [on, queryClient]
+  );
+
+  // Pushes are at-most-once: whatever was created while the socket was down comes from a refetch.
+  useEffect(
+    () => onConnect(() => void queryClient.invalidateQueries({ queryKey: notificationsKey })),
+    [onConnect, queryClient]
   );
 
   const markRead = useMutation({
