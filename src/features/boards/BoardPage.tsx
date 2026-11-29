@@ -66,9 +66,15 @@ export function BoardPage() {
     const offs = (['card.created', 'card.updated', 'card.moved', 'board.updated'] as const).map(
       (type) => on(type, onChange)
     );
+    // Comment and label deletions arrive as board.updated (ws-events.md).
+    const refreshComments = () => void queryClient.invalidateQueries({ queryKey: ['comments'] });
     offs.push(
-      on('board.updated', () => void queryClient.invalidateQueries({ queryKey: ['labels', boardId] })),
-      on('card.commented', () => void queryClient.invalidateQueries({ queryKey: ['comments'] }))
+      on(
+        'board.updated',
+        () => void queryClient.invalidateQueries({ queryKey: ['labels', boardId] })
+      ),
+      on('board.updated', refreshComments),
+      on('card.commented', refreshComments)
     );
 
     offs.push(
@@ -76,6 +82,9 @@ export function BoardPage() {
         if ((event.payload as { userId?: string }).userId === user?.id) {
           toast.error('You were removed from this board');
           navigate('/boards');
+          // Never render the removed board from the cache again; the list must drop it too.
+          queryClient.removeQueries({ queryKey: ['board', boardId] });
+          void queryClient.invalidateQueries({ queryKey: ['boards'] });
         } else {
           void queryClient.invalidateQueries({ queryKey: membersKey(boardId) });
         }
