@@ -5,7 +5,7 @@ import { Toaster } from 'react-hot-toast';
 
 export function Layout() {
   const location = useLocation();
-  const { user, logout } = useAuth();
+  const { user, logout, sessionExpired } = useAuth();
 
   const navigation = [
     { name: 'Boards', href: '/boards', icon: '📋' },
@@ -53,6 +53,21 @@ export function Layout() {
           </div>
         </nav>
       </header>
+
+      {sessionExpired && (
+        // Above the card dialog (z-50), so unsaved text can still be copied before signing in.
+        <div
+          role="alert"
+          className="fixed inset-x-0 top-0 z-[60] flex flex-wrap items-center justify-center gap-3 bg-amber-100 px-4 py-3 text-sm text-amber-900 shadow"
+        >
+          <span>
+            Your session has expired. Unsaved changes stay on this page until you sign in again.
+          </span>
+          <button type="button" className="btn-primary text-sm" onClick={logout}>
+            Sign in again
+          </button>
+        </div>
+      )}
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
         <Toaster position="top-right" />
