@@ -165,5 +165,29 @@ describe('NotificationsBell', () => {
       'link'
     );
     expect(link).toHaveTextContent('Jira status sync failed for DEMO-7 (board_not_linked)');
-  });
+    expect(link).toHaveAttribute('href', '/jira-sync');
+  });
+
+  it('names a dead-lettered comment mirror as a comment sync failure', async () => {
+    api.list.mockResolvedValue({
+      items: [
+        {
+          id: 'n7',
+          type: 'jira.sync.failed',
+          payload: { boardId: 'b1', cardId: 'k1', jiraIssueKey: 'KAN-7', operation: 'ADD_COMMENT' },
+          readAt: null,
+          createdAt: '2026-11-29T18:05:51.699Z',
+        },
+      ],
+      nextCursor: null,
+    });
+    renderWithProviders(<NotificationsBell />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Notifications (1 unread)' }));
+
+    const link = within(screen.getByRole('region', { name: 'Notifications list' })).getByRole(
+      'link'
+    );
+    expect(link).toHaveTextContent('Jira comment sync failed for KAN-7');
+    expect(link).not.toHaveTextContent('(');
+  });
 });
