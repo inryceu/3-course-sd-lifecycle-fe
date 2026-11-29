@@ -1,6 +1,7 @@
 # Defect log and triage (T-59 / KAN-70)
 
-Scope: auth, boards and frontend. Triage date: 2026-11-21. Severity scale: Highest (feature or
+Scope: auth, boards and frontend (triage 2026-11-21); Jira sync in its own section below (T-58 / KAN-69,
+triage 2026-11-29). Severity scale: Highest (feature or
 service does not work), High (wrong or unsafe behaviour on a main path), Medium (degraded behaviour,
 accessibility, missing AC detail), Low (cosmetic, polish, test-only gap).
 
@@ -96,6 +97,38 @@ branch is merged and CI is green on `dev`.
 | ID | Severity | Area | Defect | Decision | Owner |
 | --- | --- | --- | --- | --- | --- |
 | DF-1 | Low | FE responsive | Minor padding inconsistencies on the mobile view during window resize. | Deferred to the UI polish sprint; no Jira ticket yet. | PM to create a ticket |
+
+## Jira sync defects (T-58 / KAN-69)
+
+Scope: Jira gateway, OAuth and connection, token vault, import, status, webhook and comment sync, conflicts,
+outbox, sync logs. Triage date: 2026-11-29. Sources: the KAN-54 integration checklist follow-ups, the
+load-test notes (KAN-64, no Jira finding), and the review threads of backend PRs 90 (KAN-59), 93 (KAN-46),
+102 (KAN-60), 104 (KAN-61) and 105 (KAN-53, no Jira finding). Backend fixes are on backend branch `KAN-69`
+(tests `602d520`, fix `0569b35`, OpenSpec change `2026-11-29-jira-comment-outbox`).
+
+| Severity | Found | Fixed | Fix later | Accepted | Closed earlier |
+| --- | --- | --- | --- | --- | --- |
+| High | 1 | 1 | 0 | 0 | 0 |
+| Medium | 3 | 1 | 1 | 0 | 1 |
+| Low | 7 | 0 | 3 | 4 | 0 |
+
+| ID | Severity | Area | Defect | Source | Decision / fix | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| JS-1 | High | BE comment sync | Comment mirroring (KAN-44) called Jira directly from a fire-and-forget listener: during a Jira outage, or after a crash between the insert and the call, the mirror was lost (one `FAILED` log, never retried). Breaks NFR-REL-2. | PR 93 review (Should fix 6), KAN-54 follow-up 1 | Fixed: the comment and an `ADD_COMMENT` outbox row are written in one transaction; the outbox retries with backoff for 24 h and dead-letters with a `jira.sync.failed` notification to Admins and the author. A retried row first looks for the comment an unanswered POST created, so no duplicate Jira comment. Comment rows are never coalesced or superseded. Tests that failed before: 5 in `jira-comment-sync.e2e-spec`, 3 in `outbox.e2e-spec`. | Fixed on branch |
+| JS-2 | Medium | BE outbox | The gateway throws `JiraRateLimitedError` for a 429 it does not absorb, but the outbox handler only mapped a `JiraClientError` 429, so `Retry-After` never reached the worker and the row could be retried sooner than Jira asked (spec scenario "Retry-After is honoured" not met). | PR 102 reply | Fixed in both handlers: `rate_limited`, retryable, `delayMs` from `Retry-After` (clamped by the worker). Unit test failed before. | Fixed on branch |
+| JS-3 | Medium | BE Jira (verification) | The manual sandbox checklist (KAN-61 AC 3) was never executed; the stub response shapes are hand-written, so the real webhook payload, `/search/jql` paging and ADF bodies are unverified against Jira. | PR 104, PR 102 (Minor 6), KAN-54 follow-up 3 | Fix later: run `docs/testing/jira-sandbox-manual-checklist.md` once against a disposable Jira project (not the Demo board one); owner Pavlo, with the demo environment (KAN-71). | Open |
+| JS-4 | Medium | BE notifications | Users were not told about failed syncs; failures were visible only in logs and `sync_logs`. | KAN-54 follow-up 2 | Closed by KAN-46 (dead-lettered moves notify Admins and the mover) and JS-1 (dead-lettered comments notify Admins and the author). Transient failures stay silent by design. | Closed |
+| JS-5 | Low | BE sync logs | `GET /jira/sync-logs` with a cursor id that does not exist returns an empty 200 page instead of 400. | PR 90 reply | Fix later: validate the cursor row (Admin-only endpoint, no data exposure). | Open |
+| JS-6 | Low | BE sync logs | Sync-log rows without a `mappingId` (an attempt for a card whose mapping is gone) are not listed by `GET /jira/sync-logs`, which filters on the mapping's board. | PR 90 (finding 10) | Fix later: store `boardId` on the log row. The Admin outbox list stays the authoritative view of failures. | Open |
+| JS-7 | Low | BE outbox | Superseded outbox rows are stored as `SENT` with `result.outcome = superseded`, so `status=SENT` mixes them with delivered rows. | PR 93 (minor) | Accept: the outcome is in the row; a separate status is not worth a migration now. | Accepted |
+| JS-8 | Low | BE status sync | `JiraStatusSyncService.syncCardMove` has no production caller after KAN-46 except the Admin "push BoardSync version" path. | PR 93 (pre-existing) | Accept: dead path left to keep diffs small; remove when the push path moves to the outbox. | Accepted |
+| JS-9 | Low | BE comment sync | The duplicate check on a comment retry compares text: if the author renames themselves between attempts, or the issue receives more than 50 comments in between, the retry can post a second copy. | KAN-69 design | Accept: rare; documented in the module README and the OpenSpec design. | Accepted |
+| JS-10 | Low | BE outbox | Comment and move rows of one card share the per-card order, so a dead move blocks the card's later comments until an Admin requeues it. | KAN-69 design | Accept: keeps the user's order in Jira; the dead row is listed and notified. | Accepted |
+| JS-11 | Low | Tests | The "Jira event to UI" journey is proven in two halves (backend webhook to socket event, frontend socket event to UI), not in one run with a Jira stub in Compose. | PR 104 | Fix later with JS-3 (sandbox run covers it end to end). | Open |
+
+Retest: backend `pnpm test:cov` (793 unit tests, all per-service coverage rules met) and `pnpm test:e2e`
+(29 suites, 219 tests, every response validated against `openapi.yaml`) on the `KAN-69` branch; CI on the
+backend PRs into `dev` and `main`.
 
 ## Retest
 
