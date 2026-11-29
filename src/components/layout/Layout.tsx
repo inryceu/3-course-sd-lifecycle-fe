@@ -58,6 +58,7 @@ export function Layout() {
         // Above the card dialog (z-50), so unsaved text can still be copied before signing in.
         <div
           role="alert"
+          data-session-banner
           className="fixed inset-x-0 top-0 z-[60] flex flex-wrap items-center justify-center gap-3 bg-amber-100 px-4 py-3 text-sm text-amber-900 shadow"
         >
           <span>

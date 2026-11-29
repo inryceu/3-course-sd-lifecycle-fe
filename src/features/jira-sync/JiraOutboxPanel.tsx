@@ -23,6 +23,8 @@ export function JiraOutboxPanel({ board }: { board: Board }) {
       queryFn: ({ pageParam }) => jiraApi.outbox(board.id, { status, cursor: pageParam }),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: (last) => last.nextCursor ?? undefined,
+      // A `jira.sync.failed` notification links here: a cached list of minutes ago must not hide the new row.
+      staleTime: 0,
     });
   const rows = (data?.pages ?? []).flatMap((page) => page.items);
   const reload = () => void queryClient.invalidateQueries({ queryKey });

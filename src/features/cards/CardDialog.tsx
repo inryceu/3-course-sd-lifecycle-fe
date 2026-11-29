@@ -59,6 +59,20 @@ export function CardDialog({
     return () => opener?.focus?.();
   }, []);
 
+  // The session-expired banner sits behind the dialog: Tab from it goes back into the dialog.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const banner = document.querySelector('[data-session-banner] button');
+      if (e.key !== 'Tab' || e.defaultPrevented || document.activeElement !== banner) return;
+      const items = dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE);
+      if (!items?.length) return;
+      e.preventDefault();
+      items[e.shiftKey ? items.length - 1 : 0].focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const { data: jiraConn } = useQuery({
     queryKey: ['jira-connection', card.boardId],
     queryFn: () => jiraApi.connection(card.boardId),
@@ -134,16 +148,18 @@ export function CardDialog({
     }
     if (e.key !== 'Tab' || !dialogRef.current) return;
     const items = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+    // The session-expired banner sits behind the dialog; keyboard users must still reach it.
+    const banner = document.querySelector<HTMLElement>('[data-session-banner] button');
     const first = items[0];
     const last = items[items.length - 1];
     const active = document.activeElement;
     if (!first) return;
     if (e.shiftKey && (active === first || active === dialogRef.current)) {
       e.preventDefault();
-      last.focus();
+      (banner ?? last).focus();
     } else if (!e.shiftKey && active === last) {
       e.preventDefault();
-      first.focus();
+      (banner ?? first).focus();
     }
   };
 

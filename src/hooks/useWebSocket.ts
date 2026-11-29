@@ -12,7 +12,8 @@ import type { ReactNode } from 'react';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import { useAuth } from '../features/auth';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
+import { authApi } from '../api/endpoints';
 
 /** Event names of docs/api/ws-events.md; the Socket.IO event name equals the envelope `type`. */
 export const BOARD_EVENT_TYPES = [
@@ -77,8 +78,9 @@ function useSocketConnection() {
     // (handshake rejected by the server, server-initiated close).
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let authExpired = false;
+    let closed = false;
     const retryLater = () => {
-      if (authExpired || socket.active || retryTimer) return;
+      if (authExpired || closed || socket.active || retryTimer) return;
       retryTimer = setTimeout(() => {
         retryTimer = undefined;
         socket.connect();
@@ -107,10 +109,13 @@ function useSocketConnection() {
 
     socket.on('connect_error', (error: Error) => {
       setStatus('offline');
-      // Retrying with the same rejected token would loop forever; the user has to sign in again.
+      // The gateway also answers 'unauthorized' when verifying the token failed (database down), so
+      // ask REST before ending the session: a 401 there expires it (API client handler), anything
+      // else is a transient error and the socket retries.
       if (error?.message === AUTH_ERROR) {
-        socket.disconnect();
-        expireSession();
+        authApi.me({ silent: true }).then(retryLater, (err: unknown) => {
+          if (!(err instanceof ApiError && err.status === 401)) retryLater();
+        });
         return;
       }
       retryLater();
@@ -123,6 +128,7 @@ function useSocketConnection() {
     });
 
     return () => {
+      closed = true;
       clearTimeout(retryTimer);
       api.setSocketId(null);
       socket.disconnect();

@@ -130,7 +130,9 @@ export function BoardPage() {
   if (isLoading) return <p>Loading board...</p>;
   // The API answers 403 and 404 alike for boards the user may not see.
   const notFound = error instanceof ApiError && (error.status === 404 || error.status === 403);
-  if (isError && !notFound) {
+  // A failed background refetch (expired session, network) keeps the loaded board on screen:
+  // replacing it would unmount the open card dialog and drop what the user typed.
+  if (isError && !board && !notFound) {
     return (
       <div role="alert">
         <p>Could not load the board.</p>
@@ -140,7 +142,7 @@ export function BoardPage() {
       </div>
     );
   }
-  if (isError || !board) return <p role="alert">Board not found.</p>;
+  if (!board) return <p role="alert">Board not found.</p>;
 
   const canEditStructure = board.myRole === 'ADMIN';
   const canEditCards = board.myRole !== 'VIEWER';

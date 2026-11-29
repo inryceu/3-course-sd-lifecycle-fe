@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApiError } from '../../api/client';
@@ -143,6 +144,26 @@ describe('JiraOutboxPanel (FE-8)', () => {
 
     expect(await screen.findByText('KAN-6')).toBeInTheDocument();
     expect(api.jira.outbox).toHaveBeenLastCalledWith('b1', { status: 'DEAD', cursor: 'c2' });
+  });
+
+  it('refetches when the Admin comes back to the page (a row may have died meanwhile)', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60 * 1000 } } });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <JiraOutboxPanel board={board} />
+      </QueryClientProvider>
+    );
+    await screen.findByText('KAN-5');
+    view.unmount();
+    api.jira.outbox.mockClear();
+
+    render(
+      <QueryClientProvider client={client}>
+        <JiraOutboxPanel board={board} />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => expect(api.jira.outbox).toHaveBeenCalledTimes(1));
   });
 
   it('shows a load error', async () => {

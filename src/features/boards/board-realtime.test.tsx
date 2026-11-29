@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ApiError } from '../../api/client';
 import type { BoardDetail } from '../../api/schema';
 import type { ConnectionStatus } from '../../hooks/useWebSocket';
 import { renderWithProviders } from '../../test-utils';
@@ -183,6 +184,21 @@ describe('BoardPage board.updated (FE-9, FE-2)', () => {
 
     expect(client.getQueryState(['comments', 'k1'])?.isInvalidated).toBe(true);
     expect(client.getQueryState(['labels', 'b1'])?.isInvalidated).toBe(true);
+  });
+});
+
+describe('BoardPage when a refetch fails', () => {
+  it('keeps the loaded board on screen (an expired session must not wipe the open dialog)', async () => {
+    renderWithProviders(routes, '/boards/b1');
+    await screen.findByText('Sprint board');
+    api.boards.get.mockClear().mockRejectedValue(new ApiError(401, ['Unauthorized']));
+
+    fire('card.updated');
+
+    await waitFor(() => expect(api.boards.get).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText('Sprint board')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load the board.')).not.toBeInTheDocument();
   });
 });
 

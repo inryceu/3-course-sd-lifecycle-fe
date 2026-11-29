@@ -407,6 +407,28 @@ describe('CardDialog', () => {
       expect(closeBtn).toBeInTheDocument();
     });
 
+    it('lets Tab reach the session-expired banner behind the dialog', async () => {
+      const user = userEvent.setup();
+      const banner = document.createElement('div');
+      banner.setAttribute('data-session-banner', '');
+      banner.innerHTML = '<button type="button">Sign in again</button>';
+      document.body.appendChild(banner);
+      renderDialog();
+      await screen.findByRole('link', { name: /KAN-123/ });
+      const dialog = screen.getByRole('dialog');
+      const tabbable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])'
+        )
+      );
+      tabbable[tabbable.length - 1].focus();
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Sign in again' })).toHaveFocus();
+      await user.tab();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      banner.remove();
+    });
+
     it('backdrop click closes a clean dialog but not one with unsaved edits', async () => {
       const user = userEvent.setup();
       const { onClose, container } = renderDialog();

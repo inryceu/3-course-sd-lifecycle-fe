@@ -4,11 +4,13 @@ import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { BOARD_EVENT_TYPES, RealtimeProvider, useWebSocket } from './useWebSocket';
 import { useAuth } from '../features/auth';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
+import { authApi } from '../api/endpoints';
 import { io } from 'socket.io-client';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 vi.mock('../features/auth', () => ({ useAuth: vi.fn() }));
+vi.mock('../api/endpoints', () => ({ authApi: { me: vi.fn() } }));
 
 type Listener = (...args: unknown[]) => void;
 
@@ -260,16 +262,36 @@ describe('useWebSocket', () => {
     act(() => ack({ ok: true }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
-  it('stops retrying and expires the session when the server rejects the token (FE-6)', () => {
+  it('stops retrying when the server rejects the token and REST confirms it is invalid (FE-6)', async () => {
     vi.useFakeTimers();
     socket.active = false;
+    // The 401 of /auth/me makes the API client expire the session (AuthProvider's handler).
+    vi.mocked(authApi.me).mockRejectedValue(new ApiError(401, ['Unauthorized']));
     const { result } = renderHook(() => useWebSocket(), { wrapper });
     // The gateway rejects the handshake with next(new Error('unauthorized')).
-    act(() => socket.fire('connect_error', new Error('unauthorized')));
+    await act(async () => {
+      socket.fire('connect_error', new Error('unauthorized'));
+      await Promise.resolve();
+    });
     act(() => void vi.advanceTimersByTime(60_000));
+    expect(authApi.me).toHaveBeenCalledTimes(1);
     expect(socket.connect).not.toHaveBeenCalled();
-    expect(expireSession).toHaveBeenCalledTimes(1);
     expect(result.current.status).toBe('offline');
+  });
+
+  it('keeps the session and retries when REST still accepts the token (gateway could not verify it)', async () => {
+    vi.useFakeTimers();
+    socket.active = false;
+    vi.mocked(authApi.me).mockResolvedValue({ id: 'u1' } as never);
+    renderHook(() => useWebSocket(), { wrapper });
+    // The gateway also answers 'unauthorized' when verifying the token threw (database down).
+    await act(async () => {
+      socket.fire('connect_error', new Error('unauthorized'));
+      await Promise.resolve();
+    });
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(expireSession).not.toHaveBeenCalled();
+    expect(socket.connect).toHaveBeenCalledTimes(1);
   });
 
   it('opens one socket per tab, shared by every consumer (FE-7)', () => {
