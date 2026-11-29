@@ -9,7 +9,7 @@ test('card moved by another user appears in the target column without reload', a
   page,
   request,
   seed,
-}) => {
+}, testInfo) => {
   const owner = await seed.register('owner');
   const other = await seed.register('other');
   const board = await seed.createBoard(owner.token, unique('Realtime'));
@@ -29,7 +29,9 @@ test('card moved by another user appears in the target column without reload', a
   const inProgress = page.getByRole('region', { name: 'Column In Progress' });
   await expect(todo.getByRole('listitem').filter({ hasText: title })).toBeVisible();
 
-  await page.waitForLoadState('networkidle');
+  // The board header shows "Live" once the socket is connected (the page then joins the board room);
+  // `networkidle` ignores WebSocket traffic, so it cannot tell.
+  await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible();
   const tStart = Date.now();
   const res = await request.fetch(`/api/v1/cards/${card.id}/move`, {
     method: 'PATCH',
@@ -47,7 +49,8 @@ test('card moved by another user appears in the target column without reload', a
   expect(elapsedMs).toBeLessThanOrEqual(BUDGET_MS);
   mkdirSync('test-results', { recursive: true });
   writeFileSync(
-    'test-results/latency-realtime-ui.json',
+    // One file per browser project: the projects run in parallel and would overwrite each other.
+    `test-results/latency-realtime-ui-${testInfo.project.name}.json`,
     JSON.stringify({ generatedAt: new Date().toISOString(), 'move->ui': elapsedMs }, null, 2)
   );
 });
