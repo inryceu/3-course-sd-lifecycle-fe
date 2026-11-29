@@ -136,4 +136,34 @@ describe('NotificationsBell', () => {
     expect(link).toHaveTextContent('Sync conflict on KAN-7: BoardSync "To Do" vs Jira "Done"');
     expect(link).toHaveAttribute('href', '/jira-sync');
   });
+  it('renders a jira.sync.failed notification as readable text linking to the Jira sync page', async () => {
+    api.list.mockResolvedValue({
+      items: [
+        {
+          id: 'n6',
+          type: 'jira.sync.failed',
+          payload: {
+            outboxId: 'o1',
+            boardId: 'b1',
+            cardId: 'k1',
+            jiraIssueKey: 'DEMO-7',
+            operation: 'TRANSITION_ISSUE',
+            attempts: 1,
+            errorCode: 'board_not_linked',
+          },
+          readAt: null,
+          createdAt: '2026-11-29T18:05:51.699Z',
+        },
+      ],
+      nextCursor: null,
+    });
+    renderWithProviders(<NotificationsBell />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Notifications (1 unread)' }));
+
+    const link = within(screen.getByRole('region', { name: 'Notifications list' })).getByRole(
+      'link'
+    );
+    expect(link).toHaveTextContent('Jira sync failed for DEMO-7 (board_not_linked)');
+    expect(link).toHaveAttribute('href', '/jira-sync');
+  });
 });
