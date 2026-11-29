@@ -1,165 +1,153 @@
+import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { expect, test, signIn } from './fixtures';
+import type { Account, SeededBoard } from './fixtures';
 
+/** The ticket's budget (T-52): a change made by A reaches B within 2 s of being committed. */
 const PROPAGATION_BUDGET_MS = 2000;
 
 /**
- * System test: two browser contexts (user A & user B) on the same board.
- * User A moves a card and comments, user B sees both without reload.
- * Propagation time is measured and recorded.
+ * System test (T-52): two browser contexts (user A and user B) on the same board.
+ * A moves a card / adds a comment, B sees it without a reload.
+ *
+ * The clock starts when A's request has resolved (the change is committed on the server) and stops
+ * when B shows it, so the drag/typing time is not part of the measurement.
+ * The card-move journey is also touched by realtime-move.spec.ts on KAN-61 (T-50); this file is the
+ * one that records timing, so keep both until they are consolidated.
  */
 
-test.describe('Real-time propagation (T-XX)', () => {
-  test.describe.configure({ mode: 'serial', retries: 0 });
+interface Session {
+  page: Page;
+}
 
-  // -- Test: card move propagation ---------------------------------------
+/** Two signed-in, isolated contexts on one board, both joined to the socket room ("Live"). */
+async function withTwoUsers(
+  browser: Browser,
+  a: Account,
+  b: Account,
+  board: SeededBoard,
+  body: (pageA: Page, pageB: Page) => Promise<void>
+) {
+  const contexts: BrowserContext[] = [];
+  try {
+    const open = async (user: Account): Promise<Session> => {
+      const context = await browser.newContext();
+      contexts.push(context);
+      const page = await context.newPage();
+      await signIn(page, user.token);
+      await page.goto(`/boards/${board.id}`);
+      await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible();
+      return { page };
+    };
+    const [sa, sb] = [await open(a), await open(b)];
+    await body(sa.page, sb.page);
+  } finally {
+    await Promise.all(contexts.map((c) => c.close()));
+  }
+}
 
-  test('user B sees card move by user A without reload, propagation measured', async ({
+async function record(
+  testInfo: TestInfo,
+  browser: Browser,
+  metric: string,
+  action: string,
+  propagationMs: number
+) {
+  testInfo.annotations.push({ type: metric, description: String(propagationMs) });
+  await testInfo.attach('propagation-measurement.json', {
+    body: JSON.stringify(
+      {
+        metric,
+        durationMs: propagationMs,
+        budgetMs: PROPAGATION_BUDGET_MS,
+        action,
+        project: testInfo.project.name,
+        browser: `${browser.browserType().name()} ${browser.version()}`,
+      },
+      null,
+      2
+    ),
+    contentType: 'application/json',
+  });
+}
+
+test.describe('Real-time propagation (T-52)', () => {
+  test('user B sees a card move by user A without reload, propagation measured', async ({
     browser,
     seed,
   }, testInfo) => {
-    // 1. Register two users via seeder (uses /api/v1 under the hood)
     const userA = await seed.register('prop-a');
     const userB = await seed.register('prop-b');
-
-    // 2. Create a board, invite user B, and add a card to the first column
     const board = await seed.createBoard(userA.token, `PropTest-${Date.now()}`);
     await seed.invite(userA.token, board.id, userB.email, 'MEMBER');
+    const [source, target] = board.columns;
+    await seed.addCard(userA.token, source.id, 'MoveTestCard');
 
-    const firstColumn = board.columns[0];
-    const targetColumn = board.columns[1] ?? board.columns[0];
-    await seed.addCard(userA.token, firstColumn.id, 'MoveTestCard');
+    await withTwoUsers(browser, userA, userB, board, async (pageA, pageB) => {
+      const sourceA = pageA.getByRole('region', { name: source.title });
+      await expect(sourceA.getByText('MoveTestCard')).toBeVisible();
+      await expect(
+        pageB.getByRole('region', { name: source.title }).getByText('MoveTestCard')
+      ).toBeVisible();
 
-    // 3. Create two isolated browser contexts so sessionStorage does not collide
-    const contextA = await browser.newContext();
-    const contextB = await browser.newContext();
-    const pageA = await contextA.newPage();
-    const pageB = await contextB.newPage();
+      const moved = pageA.waitForResponse(
+        (r) => /\/cards\/[^/]+\/move$/.test(r.url()) && r.request().method() === 'PATCH'
+      );
+      await sourceA
+        .getByText('MoveTestCard')
+        .dragTo(pageA.getByRole('region', { name: target.title }));
+      expect((await moved).ok()).toBe(true);
 
-    await signIn(pageA, userA.token);
-    await signIn(pageB, userB.token);
+      // committed on A: from here on only the server -> B path is measured
+      const start = Date.now();
+      await expect(
+        pageB.getByRole('region', { name: target.title }).getByText('MoveTestCard')
+      ).toBeVisible({ timeout: PROPAGATION_BUDGET_MS });
+      const propagationMs = Date.now() - start;
 
-    await pageA.goto(`/boards/${board.id}`);
-    await pageB.goto(`/boards/${board.id}`);
-
-    // Wait for initial UI to settle
-    await expect(pageA.getByText('MoveTestCard')).toBeVisible();
-    await expect(pageB.getByText('MoveTestCard')).toBeVisible();
-
-    // 4. USER A moves the card to the second column
-    const cardElement = pageA.getByText('MoveTestCard').first();
-    const destinationColumn = pageA.getByRole('region', { name: targetColumn.title });
-
-    const moveStart = Date.now();
-    await cardElement.dragTo(destinationColumn);
-
-    // Wait for the card to appear inside targetColumn on user B's page
-    const userBDestinationColumn = pageB.getByRole('region', { name: targetColumn.title });
-    await expect(userBDestinationColumn.getByText('MoveTestCard')).toBeVisible();
-
-    const moveEnd = Date.now();
-    const propagationMs = moveEnd - moveStart;
-
-    // Cleanup
-    await contextA.close();
-    await contextB.close();
-
-    // Record propagation time as annotation
-    testInfo.annotations.push({
-      type: 'card-move-propagation-ms',
-      description: String(propagationMs),
+      await record(testInfo, browser, 'card-move-propagation-ms', 'card moved', propagationMs);
+      expect(propagationMs).toBeLessThanOrEqual(PROPAGATION_BUDGET_MS);
     });
-    await testInfo.attach('propagation-measurement.json', {
-      body: JSON.stringify(
-        {
-          metric: 'card-move-propagation-ms',
-          durationMs: propagationMs,
-          budgetMs: PROPAGATION_BUDGET_MS,
-          action: 'card moved',
-          project: testInfo.project.name,
-          browser: `${browser.browserType().name()} ${browser.version()}`,
-        },
-        null,
-        2
-      ),
-      contentType: 'application/json',
-    });
-
-    expect(propagationMs).toBeLessThanOrEqual(PROPAGATION_BUDGET_MS);
   });
 
-  // -- Test: comment propagation -----------------------------------------
-
-  test('user B sees comment by user A without reload, propagation measured', async ({
+  test('user B sees a comment by user A without reload, propagation measured', async ({
     browser,
     seed,
   }, testInfo) => {
-    // 1. Register two users via seeder
     const userA = await seed.register('prop-c');
     const userB = await seed.register('prop-d');
-
-    // 2. Create a board, invite user B, and add a card
     const board = await seed.createBoard(userA.token, `CommentProp-${Date.now()}`);
     await seed.invite(userA.token, board.id, userB.email, 'MEMBER');
     await seed.addCard(userA.token, board.columns[0].id, 'CommentTestCard');
 
-    // 3. Two isolated browser contexts: user A and user B
-    const contextA = await browser.newContext();
-    const contextB = await browser.newContext();
-    const pageA = await contextA.newPage();
-    const pageB = await contextB.newPage();
+    await withTwoUsers(browser, userA, userB, board, async (pageA, pageB) => {
+      // open the card on both pages so the comment list is mounted
+      await pageA.getByText('CommentTestCard').click();
+      await pageB.getByText('CommentTestCard').click();
+      const inputA = pageA.getByLabel('New comment');
+      await expect(inputA).toBeVisible();
+      await expect(pageB.getByLabel('New comment')).toBeVisible();
 
-    await signIn(pageA, userA.token);
-    await signIn(pageB, userB.token);
+      const posted = pageA.waitForResponse(
+        (r) => /\/cards\/[^/]+\/comments$/.test(r.url()) && r.request().method() === 'POST'
+      );
+      await inputA.fill('This is a test comment');
+      await pageA.getByRole('button', { name: 'Add comment' }).click();
+      expect((await posted).ok()).toBe(true);
 
-    await pageA.goto(`/boards/${board.id}`);
-    await pageB.goto(`/boards/${board.id}`);
+      const start = Date.now();
+      await expect(pageB.getByText('This is a test comment')).toBeVisible({
+        timeout: PROPAGATION_BUDGET_MS,
+      });
+      const propagationMs = Date.now() - start;
 
-    // Open the card modal on both pages so comments are visible
-    await pageA.getByText('CommentTestCard').click();
-    await pageB.getByText('CommentTestCard').click();
-
-    await expect(pageA.locator('textarea[aria-label="New comment"]')).toBeVisible();
-
-    // 4. USER A adds a comment
-    const commentStart = Date.now();
-
-    const commentInputA = pageA.locator('textarea[aria-label="New comment"]');
-    const commentFormA = pageA.locator('form').filter({ has: commentInputA });
-
-    await commentInputA.fill('This is a test comment');
-    await commentFormA.locator('button[type="submit"]').click();
-
-    // Wait for the comment to appear on user B's page
-    await expect(pageB.getByText('This is a test comment').first()).toBeVisible();
-
-    const commentEnd = Date.now();
-    const propagationMs = commentEnd - commentStart;
-
-    // Cleanup
-    await contextA.close();
-    await contextB.close();
-
-    // Record propagation time as annotation
-    testInfo.annotations.push({
-      type: 'card-comment-propagation-ms',
-      description: String(propagationMs),
+      await record(
+        testInfo,
+        browser,
+        'card-comment-propagation-ms',
+        'comment added',
+        propagationMs
+      );
+      expect(propagationMs).toBeLessThanOrEqual(PROPAGATION_BUDGET_MS);
     });
-    await testInfo.attach('propagation-measurement.json', {
-      body: JSON.stringify(
-        {
-          metric: 'card-comment-propagation-ms',
-          durationMs: propagationMs,
-          budgetMs: PROPAGATION_BUDGET_MS,
-          action: 'comment added',
-          project: testInfo.project.name,
-          browser: `${browser.browserType().name()} ${browser.version()}`,
-        },
-        null,
-        2
-      ),
-      contentType: 'application/json',
-    });
-
-    expect(propagationMs).toBeLessThanOrEqual(PROPAGATION_BUDGET_MS);
   });
 });
