@@ -8,7 +8,7 @@ import { cardsApi, labelsApi, commentsApi, jiraApi } from '../../api/endpoints';
 import { textOn } from './card-utils';
 
 // A zone east of UTC: local midnight is the previous UTC day.
-// TZ is set to Europe/Kyiv in vitest.config.ts (main process), see the assertion below.
+// TZ is set to Europe/Kyiv (or VITEST_TZ) in vitest.config.ts (main process), see the assertion below.
 
 vi.mock('../../api/endpoints', () => ({
   cardsApi: { update: vi.fn(), assign: vi.fn(), delete: vi.fn() },
@@ -143,7 +143,7 @@ describe('CardDialog', () => {
 
   describe('deadline (date-only, east of UTC)', () => {
     it('shows the stored UTC date', () => {
-      expect(new Date(2026, 2, 10).getTimezoneOffset()).toBe(-120); // the TZ stub is effective
+      expect(new Date(2026, 2, 10).getTimezoneOffset()).not.toBe(0); // the TZ stub is effective
       renderDialog();
       expect(screen.getByLabelText('Deadline')).toHaveValue('2026-03-10');
     });

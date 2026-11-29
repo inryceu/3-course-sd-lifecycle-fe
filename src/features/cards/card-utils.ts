@@ -7,6 +7,24 @@ export function toDeadlineIso(date: string): string | null {
   return date ? `${date}T00:00:00.000Z` : null;
 }
 
+/** The deadline date as the dialog shows it (UTC date), formatted for the locale. */
+export function formatDeadline(iso: string, locale?: string): string {
+  return new Date(iso).toLocaleDateString(locale, { timeZone: 'UTC' });
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whole days from the user's today (in `timeZone`, default the browser's) to the deadline date:
+ * 0 = due today, negative = overdue. Both sides are calendar dates read as UTC midnight, so the
+ * difference is exact across DST changes.
+ */
+export function daysUntilDeadline(iso: string, now: number, timeZone?: string): number {
+  // en-CA formats as YYYY-MM-DD.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(now);
+  return Math.round((Date.parse(toDateInput(iso)) - Date.parse(today)) / DAY_MS);
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : 'Request failed';
 }

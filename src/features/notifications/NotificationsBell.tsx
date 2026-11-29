@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { notificationsApi } from '../../api/endpoints';
 import type { Notification, NotificationPage } from '../../api/schema';
 import { useWebSocket } from '../../hooks/useWebSocket';
+import { formatDeadline } from '../cards/card-utils';
 
 const notificationsKey = ['notifications'] as const;
 
@@ -24,7 +25,7 @@ interface NotificationPayload {
 function describe(notification: Notification): string {
   const payload = (notification.payload ?? {}) as NotificationPayload;
   if (notification.type === 'deadline.reminder') {
-    const due = payload.deadline ? new Date(payload.deadline).toLocaleString() : 'soon';
+    const due = payload.deadline ? formatDeadline(payload.deadline) : 'soon';
     return `"${payload.cardTitle ?? 'Card'}" is due ${due}`;
   }
   if (notification.type === 'board.invited') {

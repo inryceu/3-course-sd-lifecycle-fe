@@ -95,6 +95,13 @@ jobs:
       - name: Run tests with coverage
         run: pnpm test:coverage
 
+      # Deadlines are calendar dates (UTC midnight): run once more west of UTC, where reading
+      # them in local time shows the previous day (vitest.config.ts defaults to Europe/Kyiv).
+      - name: Run tests in America/New_York
+        run: pnpm test
+        env:
+          VITEST_TZ: America/New_York
+
       # The same table on the run summary page, also when a gate failed.
       - name: Coverage by module
         if: always()
