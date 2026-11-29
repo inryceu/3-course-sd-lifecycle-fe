@@ -16,6 +16,8 @@ interface NotificationPayload {
   jiraIssueKey?: string;
   boardStatus?: string;
   jiraStatus?: string;
+  operation?: string;
+  errorCode?: string;
 }
 
 function describe(notification: Notification): string {
@@ -27,12 +29,19 @@ function describe(notification: Notification): string {
   if (notification.type === 'jira.conflict') {
     return `Sync conflict on ${payload.jiraIssueKey ?? 'a card'}: BoardSync "${payload.boardStatus ?? '?'}" vs Jira "${payload.jiraStatus ?? '?'}"`;
   }
+  if (notification.type === 'jira.sync.failed') {
+    const what = payload.operation === 'ADD_COMMENT' ? 'comment' : 'status';
+    const reason = payload.errorCode ? ` (${payload.errorCode})` : '';
+    return `Jira ${what} sync failed for ${payload.jiraIssueKey ?? 'a card'}${reason}`;
+  }
   return notification.type;
 }
 
-/** Conflicts are resolved on the Jira sync page; everything else opens its board. */
+/** Conflicts and dead-lettered syncs are handled on the Jira sync page; everything else opens its board. */
 function hrefOf(notification: Notification): string | undefined {
-  if (notification.type === 'jira.conflict') return '/jira-sync';
+  if (notification.type === 'jira.conflict' || notification.type === 'jira.sync.failed') {
+    return '/jira-sync';
+  }
   const boardId = (notification.payload as NotificationPayload | undefined)?.boardId;
   return boardId ? `/boards/${boardId}` : undefined;
 }

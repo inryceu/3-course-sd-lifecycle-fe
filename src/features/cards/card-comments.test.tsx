@@ -48,17 +48,17 @@ describe('CardComments Jira sync indicator', () => {
     list.mockResolvedValue({ items: [comment(false, 1_000)] });
     renderComments();
     expect(await screen.findByText(/Jira sync pending/)).toBeInTheDocument();
-    expect(screen.queryByText(/Not synced to Jira/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Queued for Jira, retrying/)).not.toBeInTheDocument();
   });
 
-  it('shows "Not synced to Jira" for an old comment that never synced', async () => {
+  it('shows "Queued for Jira, retrying" for an old comment that never synced', async () => {
     list.mockResolvedValue({ items: [comment(false, 60_000)] });
     renderComments();
-    expect(await screen.findByText(/Not synced to Jira/)).toBeInTheDocument();
+    expect(await screen.findByText(/Queued for Jira, retrying/)).toBeInTheDocument();
     expect(screen.queryByText(/Jira sync pending/)).not.toBeInTheDocument();
   });
 
-  it('turns pending into failed after the grace and refetches once', async () => {
+  it('turns pending into queued-for-retry after the grace and refetches once', async () => {
     list.mockResolvedValue({ items: [comment(false, 1_000)] });
     renderComments();
     expect(await screen.findByText(/Jira sync pending/)).toBeInTheDocument();
@@ -68,7 +68,7 @@ describe('CardComments Jira sync indicator', () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
 
-    expect(await screen.findByText(/Not synced to Jira/)).toBeInTheDocument();
+    expect(await screen.findByText(/Queued for Jira, retrying/)).toBeInTheDocument();
     expect(screen.queryByText(/Jira sync pending/)).not.toBeInTheDocument();
     expect(list).toHaveBeenCalledTimes(2);
   });
