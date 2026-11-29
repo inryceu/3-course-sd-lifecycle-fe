@@ -208,6 +208,20 @@ describe('useWebSocket', () => {
     setSocketId.mockRestore();
   });
 
+  it('on auth.expired from the server marks the session expired and stops retrying', () => {
+    vi.useFakeTimers();
+    renderHook(() => useWebSocket(), { wrapper });
+    act(() => socket.fire('connect'));
+    // The gateway emits auth.expired when the token's exp passes, then closes the socket.
+    act(() => socket.fire('auth.expired', { expiredAt: '2026-11-29T12:00:00.000Z' }));
+    socket.active = false;
+    act(() => socket.fire('disconnect', 'io server disconnect'));
+    expect(expireSession).toHaveBeenCalledTimes(1);
+    expect(socket.disconnect).toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(30_000));
+    expect(socket.connect).not.toHaveBeenCalled();
+  });
+
   it('retries by hand after 5 s, not earlier', () => {
     vi.useFakeTimers();
     socket.active = false;

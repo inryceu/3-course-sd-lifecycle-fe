@@ -76,8 +76,9 @@ function useSocketConnection() {
     // Reconnection never gives up by itself; this covers the cases where socket.io-client stops
     // (handshake rejected by the server, server-initiated close).
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let authExpired = false;
     const retryLater = () => {
-      if (socket.active || retryTimer) return;
+      if (authExpired || socket.active || retryTimer) return;
       retryTimer = setTimeout(() => {
         retryTimer = undefined;
         socket.connect();
@@ -95,6 +96,13 @@ function useSocketConnection() {
       setStatus('offline');
       api.setSocketId(null);
       retryLater();
+    });
+
+    // The gateway emits this when the token's `exp` passes, then closes the socket.
+    socket.on('auth.expired', () => {
+      authExpired = true;
+      socket.disconnect();
+      expireSession();
     });
 
     socket.on('connect_error', (error: Error) => {
