@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { notificationsApi } from '../../api/endpoints';
 import type { Notification, NotificationPage } from '../../api/schema';
 import { useWebSocket } from '../../hooks/useWebSocket';
-import { formatDeadline } from '../cards/card-utils';
+import { formatDeadline } from '../cards';
 
 const notificationsKey = ['notifications'] as const;
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { jiraApi } from '../../api/endpoints';
 import type { Board, OutboxEntry } from '../../api/schema';
-import { errorMessage } from '../cards/card-utils';
+import { errorMessage } from '../cards';
 
 type Status = Extract<OutboxEntry['status'], 'DEAD' | 'PENDING'>;
 const FILTERS: Status[] = ['DEAD', 'PENDING'];

@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { cardsApi, columnsApi } from '../../api/endpoints';
 import type { Card, ColumnType, ColumnWithCards, Member } from '../../api/schema';
 import { ConfirmButton } from '../../components/ConfirmButton';
-import { daysUntilDeadline, formatDeadline } from '../cards/card-utils';
+import { daysUntilDeadline, formatDeadline } from '../cards';
 
 const COLUMN_TYPES: ColumnType[] = ['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'];
 
