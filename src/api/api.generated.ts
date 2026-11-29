@@ -1139,12 +1139,15 @@ export interface components {
             id: string;
             /** @description Global order of the row (a bigint as a string); per-card order follows it */
             sequence: string;
-            /** @example TRANSITION_ISSUE */
+            /**
+             * @description `TRANSITION_ISSUE` (card move) or `ADD_COMMENT` (comment mirror)
+             * @example TRANSITION_ISSUE
+             */
             operation: string;
             /** Format: uuid */
             cardId: string;
             jiraIssueKey?: string | null;
-            /** @description Column the move should put the issue's status in */
+            /** @description Column the move should put the issue's status in; null for `ADD_COMMENT` */
             targetColumnId?: string | null;
             /** @enum {string} */
             status: "PENDING" | "IN_PROGRESS" | "SENT" | "DEAD";
@@ -1179,8 +1182,9 @@ export interface components {
             /** @enum {string} */
             type: "deadline.reminder" | "jira.conflict" | "board.invited" | "jira.sync.failed";
             /**
-             * @description Per type. `jira.sync.failed` (a queued Jira move was dead-lettered; sent to the board
-             *     Admins and to the member who moved the card, also through `notification.created`)
+             * @description Per type. `jira.sync.failed` (a queued Jira move or comment mirror was dead-lettered;
+             *     sent to the board Admins and to the member who moved the card or wrote the comment,
+             *     also through `notification.created`)
              *     carries `outboxId`, `boardId`, `cardId`, `jiraIssueKey`, `operation`, `attempts` and
              *     `errorCode`; never tokens or raw Jira bodies.
              */

@@ -7,7 +7,7 @@ import { useAuth } from '../auth';
 import type { Member, CommentPage, Comment } from '../../api/schema';
 import { errorMessage } from './card-utils';
 
-/** The mirror to Jira has a 5 s budget on the server; after this grace an unsynced comment failed. */
+/** The first mirror attempt has a 5 s budget; after this grace an unsynced comment is queued for a retry (up to 24 h). */
 const JIRA_SYNC_GRACE_MS = 10_000;
 
 const isPastGrace = (comment: Comment, now: number) =>
@@ -50,7 +50,7 @@ export function CardComments({
   const comments = [...loaded, ...added.filter((c) => !loadedIds.has(c.id))];
 
   // A pending comment is re-checked once its grace is over: refetch (it may have synced) and
-  // re-render (otherwise it is shown as failed).
+  // re-render (otherwise it is shown as pending).
   const [now, setNow] = useState(() => Date.now());
   const pendingUntil = jiraIssueKey
     ? Math.max(
@@ -164,7 +164,7 @@ export function CardComments({
                       !isPastGrace(comment, now) &&
                       ' • Jira sync pending'}
                     {jiraIssueKey && !comment.syncedToJira && isPastGrace(comment, now) && (
-                      <span className="text-red-600"> • Not synced to Jira</span>
+                      <span className="text-amber-700"> • Queued for Jira, retrying</span>
                     )}
                   </span>
                 </div>
