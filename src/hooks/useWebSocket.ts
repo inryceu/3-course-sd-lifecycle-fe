@@ -1,4 +1,14 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { ReactNode } from 'react';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import { useAuth } from '../features/auth';
@@ -38,9 +48,12 @@ type EventHandler = (event: RealtimeEvent) => void;
 
 const WS_ORIGIN = (import.meta.env.VITE_WS_URL as string | undefined) || window.location.origin;
 
-export function useWebSocket() {
+/** The gateway rejects a missing, expired or unknown-user token with this `connect_error` message. */
+const AUTH_ERROR = 'unauthorized';
+
+function useSocketConnection() {
   const socketRef = useRef<Socket | null>(null);
-  const { isAuthenticated, accessToken } = useAuth();
+  const { isAuthenticated, accessToken, expireSession } = useAuth();
   const handlersRef = useRef<Map<BoardEventType, Set<EventHandler>>>(new Map());
   const connectHandlersRef = useRef<Set<() => void>>(new Set());
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
@@ -84,8 +97,14 @@ export function useWebSocket() {
       retryLater();
     });
 
-    socket.on('connect_error', () => {
+    socket.on('connect_error', (error: Error) => {
       setStatus('offline');
+      // Retrying with the same rejected token would loop forever; the user has to sign in again.
+      if (error?.message === AUTH_ERROR) {
+        socket.disconnect();
+        expireSession();
+        return;
+      }
       retryLater();
     });
 
@@ -101,7 +120,7 @@ export function useWebSocket() {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [isAuthenticated, accessToken]);
+  }, [isAuthenticated, accessToken, expireSession]);
 
   /** No-op while disconnected: the `connect` handler joins again, with the same board. */
   const joinBoard = useCallback((boardId: string, onAck?: (ack: JoinAck) => void) => {
@@ -131,5 +150,26 @@ export function useWebSocket() {
     };
   }, []);
 
-  return { joinBoard, leaveBoard, on, onConnect, status, isConnected: status === 'connected' };
+  return useMemo(
+    () => ({ joinBoard, leaveBoard, on, onConnect, status, isConnected: status === 'connected' }),
+    [joinBoard, leaveBoard, on, onConnect, status]
+  );
+}
+
+type Realtime = ReturnType<typeof useSocketConnection>;
+
+const RealtimeContext = createContext<Realtime | null>(null);
+
+/**
+ * One Socket.IO connection per tab, shared by the header bell and the board page: a socket per
+ * consumer doubled the connections and let the wrong socket's id end up in `X-Socket-Id`.
+ */
+export function RealtimeProvider({ children }: { children: ReactNode }) {
+  return createElement(RealtimeContext.Provider, { value: useSocketConnection() }, children);
+}
+
+export function useWebSocket(): Realtime {
+  const realtime = useContext(RealtimeContext);
+  if (!realtime) throw new Error('useWebSocket must be used within a RealtimeProvider');
+  return realtime;
 }

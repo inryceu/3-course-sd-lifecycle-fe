@@ -4,6 +4,7 @@ import { Layout } from './components/layout/Layout';
 import { BoardsPage, BoardPage } from './features/boards';
 import { JiraSyncPage, JiraCallbackPage } from './features/jira-sync';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
+import { RealtimeProvider } from './hooks/useWebSocket';
 
 function AppRoutes() {
   const { isAuthenticated, loading } = useAuth();
@@ -14,8 +15,14 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/login" element={isAuthenticated ? <Navigate to="/boards" replace /> : <LoginPage />} />
-      <Route path="/register" element={isAuthenticated ? <Navigate to="/boards" replace /> : <RegisterPage />} />
+      <Route
+        path="/login"
+        element={isAuthenticated ? <Navigate to="/boards" replace /> : <LoginPage />}
+      />
+      <Route
+        path="/register"
+        element={isAuthenticated ? <Navigate to="/boards" replace /> : <RegisterPage />}
+      />
       <Route
         element={
           <ProtectedRoute>
@@ -37,7 +44,9 @@ function AppRoutes() {
 function App() {
   return (
     <AuthProvider>
-      <AppRoutes />
+      <RealtimeProvider>
+        <AppRoutes />
+      </RealtimeProvider>
     </AuthProvider>
   );
 }
