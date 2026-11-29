@@ -129,7 +129,7 @@ export function CardDialog({
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
-      onClose();
+      if (!dirty || window.confirm('Discard unsaved changes?')) onClose();
       return;
     }
     if (e.key !== 'Tab' || !dialogRef.current) return;
@@ -156,7 +156,7 @@ export function CardDialog({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
       onClick={(e) => {
-        // ponytail: a click outside never discards unsaved edits; use Close or Esc.
+        // ponytail: a click outside never discards unsaved edits; use Close, or Esc (which asks).
         if (e.target === e.currentTarget && !dirty) onClose();
       }}
     >

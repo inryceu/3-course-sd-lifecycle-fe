@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { BoardDetail, BoardRole, Member } from '../../api/schema';
+import { ApiError } from '../../api/client';
 import { renderWithProviders } from '../../test-utils';
 import { BoardHeader } from './BoardHeader';
 import { BoardPage } from './BoardPage';
@@ -316,10 +317,24 @@ describe('BoardPage move guards', () => {
     );
   });
 
-  it('shows a not-found message when the board cannot be loaded', async () => {
-    api.boards.get.mockRejectedValue(new Error('404'));
+  it.each([404, 403])(
+    'shows "Board not found." for a %i (non-members cannot tell)',
+    async (status) => {
+      api.boards.get.mockRejectedValue(new ApiError(status, ['Not found']));
+      renderWithProviders(route, '/boards/b1');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Board not found.');
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    }
+  );
+
+  it('offers a retry instead of "not found" for a server or network error (N4)', async () => {
+    api.boards.get.mockRejectedValueOnce(new ApiError(500, ['Internal Server Error']));
     renderWithProviders(route, '/boards/b1');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Board not found.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the board.');
+
+    api.boards.get.mockResolvedValue(boardAs('ADMIN'));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Sprint board')).toBeInTheDocument();
   });
 
   it('toggles the members panel and shows the member count', async () => {

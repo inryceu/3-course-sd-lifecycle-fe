@@ -68,16 +68,21 @@ describe('ApiClient', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('clears the token and redirects to /login on 401 for protected endpoints', async () => {
+  it('clears the token and tells the session owner on 401, without a hard reload', async () => {
     api.setToken('expired-token');
     const location = { href: '' };
     vi.stubGlobal('location', location);
+    const onUnauthorized = vi.fn();
+    api.setUnauthorizedHandler(onUnauthorized);
     vi.mocked(fetch).mockResolvedValueOnce(respond(401));
 
     await expect(api.get('/boards')).rejects.toThrow('Unauthorized');
 
     expect(window.sessionStorage.getItem('accessToken')).toBeNull();
-    expect(location.href).toBe('/login');
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(location.href).toBe('');
+    expect(toast.error).not.toHaveBeenCalled();
+    api.setUnauthorizedHandler(null);
   });
 
   it('does not redirect on 401 from the login endpoint', async () => {
@@ -85,10 +90,15 @@ describe('ApiClient', () => {
     vi.stubGlobal('location', location);
     vi.mocked(fetch).mockResolvedValueOnce(respond(401, { message: 'Invalid credentials' }));
 
+    const onUnauthorized = vi.fn();
+    api.setUnauthorizedHandler(onUnauthorized);
+
     await expect(api.post('/auth/login', {}, { silent: true })).rejects.toThrow(
       'Invalid credentials'
     );
     expect(location.href).toBe('');
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    api.setUnauthorizedHandler(null);
   });
 
   it('returns undefined for 204 responses', async () => {

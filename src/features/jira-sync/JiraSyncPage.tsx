@@ -6,6 +6,7 @@ import { ConfirmButton } from '../../components/ConfirmButton';
 import { JiraImportPanel } from './JiraImportPanel';
 import { JiraConflictsPanel } from './JiraConflictsPanel';
 import { JiraSyncLogsPanel } from './JiraSyncLogsPanel';
+import { JiraOutboxPanel } from './JiraOutboxPanel';
 
 /** Remembers which board started the flow, so the callback page can link back to it. */
 export const JIRA_BOARD_KEY = 'jiraConnectBoardId';
@@ -109,6 +110,8 @@ function JiraBoardRow({ board }: { board: Board }) {
           {isAdmin && <JiraSyncLogsPanel board={board} siteUrl={status.siteUrl} />}
         </>
       )}
+      {/* Dead rows outlive a disconnect (errorCode board_not_linked), so not only when connected. */}
+      {isAdmin && status && <JiraOutboxPanel board={board} />}
     </li>
   );
 }

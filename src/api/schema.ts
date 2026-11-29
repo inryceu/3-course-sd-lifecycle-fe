@@ -34,3 +34,6 @@ export type JiraSyncLog = Schemas['JiraSyncLog'];
 export type JiraSyncLogPage = Schemas['JiraSyncLogPage'];
 export type JiraSyncDirection = Schemas['JiraSyncDirection'];
 export type JiraSyncStatus = Schemas['JiraSyncStatus'];
+export type OutboxEntry = Schemas['OutboxEntry'];
+export type OutboxPage = Schemas['OutboxPage'];
+export type OutboxRequeueSummary = Schemas['OutboxRequeueSummary'];
